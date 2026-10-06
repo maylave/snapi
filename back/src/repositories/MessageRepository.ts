@@ -1,165 +1,158 @@
-import { db } from '../db/db.js'
-import { messages } from '../db/sqema.js'
-import { and, eq, max } from 'drizzle-orm'
+import { db } from "../db/db.js";
+import { messages } from "../db/sqema.js";
+import { and, eq, max } from "drizzle-orm";
+
+function mapMessageV2(row: any) {
+  if (!row) return null;
+  return {
+    id: `${row.deviceId}-${row.mid}`,
+    chatId: row.nodeId,
+    senderId: row.deviceId,
+    content: row.content,
+  };
+}
 
 // Превращает сырую строку БД в плоский объект
 function mapMessage(row: any) {
-	if (!row) return null
-	return {
-		id: `${row.deviceId}-${row.mid}`,
-		chatId: row.nodeId,
-		senderId: row.deviceId,
-		type: row.content?.type || 'text',
-		text: row.content?.text || '',
-		metadata: row.content?.metadata || null,
-		createdAt: row.content?.createdAt || Date.now()
-	}
+  if (!row) return null;
+  return {
+    id: `${row.deviceId}-${row.mid}`,
+    chatId: row.nodeId,
+    senderId: row.deviceId,
+    type: row.content?.type || "text",
+    text: row.content?.text || "",
+    metadata: row.content?.metadata || null,
+    createdAt: row.content?.createdAt || Date.now(),
+  };
 }
 
 // Умный парсер, который ищет только ПОСЛЕДНИЙ дефис
 function parseMessageId(fullId: string) {
-	const idStr = String(fullId)
-	const lastDashIndex = idStr.lastIndexOf('-')
+  const idStr = String(fullId);
+  const lastDashIndex = idStr.lastIndexOf("-");
 
-	if (lastDashIndex === -1) {
-		throw new Error(`Неверный формат ID сообщения: ${fullId}`)
-	}
+  if (lastDashIndex === -1) {
+    throw new Error(`Неверный формат ID сообщения: ${fullId}`);
+  }
 
-	return {
-		deviceId: idStr.substring(0, lastDashIndex),
-		midNum: Number(idStr.substring(lastDashIndex + 1))
-	}
+  return {
+    deviceId: idStr.substring(0, lastDashIndex),
+    midNum: Number(idStr.substring(lastDashIndex + 1)),
+  };
 }
 
 export class MessageDbService {
-	async createMessage(data: {
-		chatId: string
-		senderId: string
-		type: string
-		text: string
-		metadata?: any
-		createdAt: number
-	}) {
-		const result = await db
-			.select({ maxMid: max(messages.mid) })
-			.from(messages)
-			.where(eq(messages.deviceId, data.senderId))
+  async createMessage(data: { chatId: string; senderId: string; content: {} }) {
+    const result = await db
+      .select({ maxMid: max(messages.mid) })
+      .from(messages)
+      .where(eq(messages.deviceId, data.senderId));
 
-		const nextMid = (result[0]?.maxMid ?? 0) + 1
+    const nextMid = (result[0]?.maxMid ?? 0) + 1;
+    const [newMessage] = await db
+      .insert(messages)
+      .values({
+        mid: nextMid,
+        deviceId: data.senderId,
+        nodeId: data.chatId,
+        content: data.content,
+      })
+      .returning();
+    if (!newMessage) throw new Error("Не удалось создать сообщение");
+    return mapMessageV2(newMessage);
+  }
 
-		const [newMessage] = await db
-			.insert(messages)
-			.values({
-				mid: nextMid,
-				deviceId: data.senderId,
-				nodeId: data.chatId,
-				content: {
-					type: data.type,
-					text: data.text,
-					metadata: data.metadata,
-					createdAt: data.createdAt
-				}
-			})
-			.returning()
+  async deleteMessage(messageId: string) {
+    const { deviceId, midNum } = parseMessageId(messageId);
 
-		if (!newMessage) throw new Error('Не удалось создать сообщение')
+    await db
+      .delete(messages)
+      .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
+  }
+  async updateMessage(messageId: string, newContent: any) {
+    const { deviceId, midNum } = parseMessageId(messageId);
 
-		return mapMessage(newMessage)
-	}
+    const [currentMsgRow] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
 
-	async deleteMessage(messageId: string) {
-		const { deviceId, midNum } = parseMessageId(messageId)
+    if (!currentMsgRow) throw new Error("Сообщение не найдено");
 
-		await db
-			.delete(messages)
-			.where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
-	}
+    // Для сохранения статусов (например, 'read'), объединяем старый контент с новым
+    const updatedContent = {
+      ...(currentMsgRow.content as object),
+      ...newContent,
+    };
 
-	async updateMessage(messageId: string, newText: string) {
-		const { deviceId, midNum } = parseMessageId(messageId)
+    const [updatedMessage] = await db
+      .update(messages)
+      .set({ content: updatedContent })
+      .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
+      .returning();
 
-		const [currentMsgRow] = await db
-			.select()
-			.from(messages)
-			.where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
+    if (!updatedMessage) throw new Error("Ошибка обновления сообщения");
 
-		if (!currentMsgRow) throw new Error('Сообщение не найдено')
+    return mapMessage(updatedMessage);
+  }
 
-		const updatedContent = {
-			...(currentMsgRow.content as object),
-			text: newText
-		}
+  async getMessagesByChatId(chatId: string, limit: number, offset: number) {
+    const msgs = await db
+      .select()
+      .from(messages)
+      .where(eq(messages.nodeId, chatId as string))
+      .limit(limit)
+      .offset(offset);
 
-		const [updatedMessage] = await db
-			.update(messages)
-			.set({ content: updatedContent })
-			.where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
-			.returning()
+    return msgs.map(mapMessage);
+  }
 
-		if (!updatedMessage) throw new Error('Ошибка обновления сообщения')
+  async getMessageById(messageId: string) {
+    const { deviceId, midNum } = parseMessageId(messageId);
 
-		return mapMessage(updatedMessage)
-	}
+    const [msg] = await db
+      .select()
+      .from(messages)
+      .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
 
-	async getMessagesByChatId(chatId: string, limit: number, offset: number) {
-		const msgs = await db
-			.select()
-			.from(messages)
-			.where(eq(messages.nodeId, chatId as string))
-			.limit(limit)
-			.offset(offset)
+    return mapMessage(msg);
+  }
 
-		return msgs.map(mapMessage)
-	}
+  // Берет контент из пришедшего по сети объекта
+  async saveRawMessage(messageObj: any) {
+    const { deviceId, midNum } = parseMessageId(messageObj.id);
 
-	async getMessageById(messageId: string) {
-		const { deviceId, midNum } = parseMessageId(messageId)
+    await db.insert(messages).values({
+      mid: midNum,
+      deviceId: deviceId,
+      nodeId: messageObj.chatId as string,
+      content: messageObj.content,
+    });
+  }
 
-		const [msg] = await db
-			.select()
-			.from(messages)
-			.where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
+  async markAsRead(messageIds: string[]) {
+    if (!messageIds || !Array.isArray(messageIds)) return;
 
-		return mapMessage(msg)
-	}
+    for (const messageId of messageIds) {
+      const { deviceId, midNum } = parseMessageId(messageId);
 
-	async saveRawMessage(messageObj: any) {
-		const { deviceId, midNum } = parseMessageId(messageObj.id)
+      const [currentMsgRow] = await db
+        .select()
+        .from(messages)
+        .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
 
-		await db.insert(messages).values({
-			mid: midNum,
-			deviceId: deviceId,
-			nodeId: messageObj.chatId as string,
-			content: {
-				type: messageObj.type,
-				text: messageObj.text,
-				metadata: messageObj.metadata,
-				createdAt: messageObj.createdAt
-			}
-		})
-	}
-
-	async markAsRead(messageIds: string[]) {
-		if (!messageIds || !Array.isArray(messageIds)) return
-
-		for (const messageId of messageIds) {
-			const { deviceId, midNum } = parseMessageId(messageId)
-
-			const [currentMsgRow] = await db
-				.select()
-				.from(messages)
-				.where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
-
-			if (currentMsgRow) {
-				const updatedContent = {
-					...(currentMsgRow.content as object),
-					status: 'read'
-				}
-				await db
-					.update(messages)
-					.set({ content: updatedContent })
-					.where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)))
-			}
-		}
-	}
+      if (currentMsgRow) {
+        const updatedContent = {
+          ...(currentMsgRow.content as object),
+          status: "read",
+        };
+        await db
+          .update(messages)
+          .set({ content: updatedContent })
+          .where(
+            and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)),
+          );
+      }
+    }
+  }
 }

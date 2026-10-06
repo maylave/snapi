@@ -1,6 +1,7 @@
 <script lang="ts" setup>
 import ChatSelectionModal from '@/components/chat/info/ChatSelectionModal.vue'
 import { useSyncDevices } from '@/composables/sync/useSyncDevices.ts'
+import 
 import { onMounted, onUnmounted, ref } from 'vue'
 
 const { devices, loading: devicesLoading, syncing: deviceSyncing, syncWithDevice, syncAll } = useSyncDevices()
