@@ -1,0 +1,26 @@
+# Зависимости (для обеих папок)
+node_modules/
+back/node_modules/
+front/node_modules/
+
+# Базы данных Drizzle (бэкенд)
+back/*.db
+back/*.sqlite
+back/*.sqlite3
+back/local.db
+back/sqlite.db
+
+# Медиафайлы и загрузки P2P
+back/uploads/
+
+# Секретные ключи и переменные окружения
+back/.env
+front/.env
+
+# Скомпилированные файлы Electron и Vue (фронтенд)
+front/dist/
+front/out/
+
+# Логи и системные файлы
+*.log
+.DS_Store

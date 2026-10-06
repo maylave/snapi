@@ -1,0 +1,75 @@
+# === Зависимости ===
+node_modules/
+.pnp
+.pnp.js
+
+# === Сборка / дистрибутив ===
+dist/
+dist-electron/
+release/
+out/
+build/
+# electron-vite по умолчанию собирает всё сюда: out/main, out/preload, out/renderer
+front/out/
+
+# === Логи ===
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# === Локальные env-файлы (секреты, ключи) ===
+.env
+.env.local
+.env.*.local
+
+# === IDE / редакторы ===
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# === OS-мусор ===
+.DS_Store
+Thumbs.db
+
+# === Кэш / временные файлы инструментов ===
+.eslintcache
+.cache/
+.temp/
+.tmp/
+
+# === Electron-специфичное ===
+# конфиг electron-builder может генерировать эти папки
+app-builds/
+*.dmg
+*.exe
+*.AppImage
+*.deb
+*.snap
+
+# === Локальные пользовательские данные приложения (БД, аплоады) ===
+# если у тебя в репо случайно лежит локальная sqlite-база разработки — исключи её
+*.sqlite
+*.sqlite3
+*.db
+main/db/*.sqlite*
+
+# === Идентичность устройства для sync (генерируется на каждой машине сама) ===
+device-identity.json
+
+# === Тесты / покрытие ===
+coverage/
+*.lcov
+
+# === TypeScript ===
+*.tsbuildinfo
+
+# === Vite ===
+.vite/
