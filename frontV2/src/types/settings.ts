@@ -16,8 +16,13 @@ export interface SettingOption {
 }
 
 export interface SettingDefinition {
+  id: string;
   label: string;
   description?: string;
   type: ControlType;
   icon?: string;
+  
+
+
+
 }
