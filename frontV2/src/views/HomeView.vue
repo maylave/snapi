@@ -3,11 +3,22 @@ import LayoutBackground from "@/components/ChatHome/layout/LayoutBackground.vue"
 import LayoutInfo from "@/components/ChatHome/layout/LayoutInfo.vue";
 import LayoutMain from "@/components/ChatHome/layout/LayoutMain.vue";
 import LayoutSidebar from "@/components/ChatHome/layout/LayoutSidebar.vue";
+import { useBackgroundStore } from "@/stores/background";
+import { onMounted } from "vue";
+const backgroundStore = useBackgroundStore();
+onMounted(() => {
+  if (backgroundStore.currentBackgroundId !== "temp-image-url") {
+    backgroundStore.setBackground("temp-image-url");
+  }
+});
 </script>
 
 <template>
   <div class="relative flex h-screen w-full overflow-hidden text-white">
-    <LayoutBackground class="absolute inset-0 z-0" />
+    <LayoutBackground
+      class="absolute inset-0 z-0"
+      :background="backgroundStore.currentBackground"
+    />
 
     <LayoutSidebar
       class="relative z-10 hidden md:flex md:w-80 flex-shrink-0 bg-black/40 backdrop-blur-md border-r border-white/10"

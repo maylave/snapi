@@ -1,3 +1,1 @@
-<template>
-  <div class="bg-red-500"></div>
-</template>
+<template><div></div></template>

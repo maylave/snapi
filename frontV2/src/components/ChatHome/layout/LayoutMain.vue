@@ -1,6 +1,13 @@
 <script setup lang="ts">
 import ChatInput from "../chat-input/ChatInput.vue";
 import ChatRoom from "../chat-room/ChatRoom.vue";
+import { ref } from "vue";
+const text = ref("");
+
+const handleSend = () => {
+  console.log("Отправлено:", text.value);
+  text.value = "";
+};
 </script>
 
 <template>
@@ -10,7 +17,7 @@ import ChatRoom from "../chat-room/ChatRoom.vue";
     </div>
 
     <div class="shrink-0">
-      <ChatInput />
+      <ChatInput v-model="text" @send="handleSend" />
     </div>
   </div>
 </template>
