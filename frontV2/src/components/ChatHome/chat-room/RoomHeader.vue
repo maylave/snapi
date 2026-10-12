@@ -2,9 +2,10 @@
   <div class="px-4 py-5">
     <div class="flex items-center gap-3">
       <div class="flex items-center"></div>
+
       <h3
         @click="layout.toggleRightInfo"
-        class="liquid-glass relative text-on-surface font-medium text-headline-md tracking-tight py-3 rounded-xl text-mg w-full transition-all duration-300 ease-out overflow-hidden cursor-pointer hover:bg-white/5 flex items-center"
+        class="liquid-glass hdr-title relative font-medium text-headline-md tracking-tight py-3 rounded-xl w-full overflow-hidden cursor-pointer flex items-center"
       >
         <div
           class="w-12 h-12 rounded-full absolute top-0 left-0 border border-white/10 z-25"
@@ -13,25 +14,24 @@
           <div
             class="flex justify-center items-center h-full font-semibold text-white text-center leading-tight text-2xl"
           >
-            {{ props.title.charAt(0) || "Ч".charAt(0) }}
+            {{ props.title.charAt(0) || "Ч" }}
           </div>
         </div>
         <div class="relative pl-14">{{ props.title || "Чат" }}</div>
       </h3>
+
       <div class="relative flex-1 flex justify-end pr-10 gap-4">
         <div
           @click="activateSearch"
-          class="liquid-glass flex items-center gap-2 h-12 px-2.5 rounded-full border backdrop-blur-xl overflow-hidden transition-all duration-300 ease-out cursor-text"
+          class="liquid-glass hdr-search flex items-center gap-2 h-12 px-2.5 rounded-full border backdrop-blur-xl overflow-hidden cursor-text"
           :class="[
-            isExpanded() ? 'w-100 pr-3' : 'w-25',
-            isSearchFocused
-              ? 'border-sky-500/40 bg-slate-800/70 shadow-lg shadow-sky-500/10'
-              : 'border-white/10 bg-slate-800/40 shadow-md shadow-black/10',
+            isExpanded() ? 'hdr-search-open pr-3' : '',
+            isSearchFocused ? 'hdr-search-focus' : '',
           ]"
         >
           <svg
-            class="w-5 h-5 flex-shrink-0 transition-colors duration-200"
-            :class="isSearchFocused ? 'text-sky-400' : 'text-slate-400'"
+            class="hdr-icon w-5 h-5 flex-shrink-0 transition-colors duration-200"
+            :class="{ 'hdr-icon-active': isSearchFocused }"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -52,7 +52,7 @@
             @blur="isSearchFocused = false"
             type="text"
             placeholder="Поиск по чату..."
-            class="min-w-0 bg-transparent text-slate-200 placeholder:text-slate-500 focus:outline-none text-sm transition-opacity duration-200"
+            class="hdr-input min-w-0 bg-transparent focus:outline-none text-sm transition-opacity duration-200"
             :class="
               isExpanded()
                 ? 'flex-1 opacity-100 delay-100'
@@ -63,7 +63,7 @@
           <button
             v-if="searchQuery"
             @click.stop="clearSearch"
-            class="flex-shrink-0 p-1 hover:bg-white/10 rounded-full transition-colors text-slate-400 hover:text-white"
+            class="hdr-icon hdr-clear flex-shrink-0 p-1 rounded-full transition-colors"
           >
             <svg
               class="w-4 h-4"
@@ -86,9 +86,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref } from "vue";
 
-// Определяем типы для пропсов
 interface Props {
   title?: string;
 }
@@ -104,12 +103,10 @@ const layout = {
   },
 };
 
-// Состояние поиска
 const searchQuery = ref("");
 const isSearchFocused = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 
-// Функция для получения цвета аватара
 const getAvatarColor = (title?: string): string => {
   const colors = [
     "from-blue-500 to-purple-600",
@@ -118,36 +115,79 @@ const getAvatarColor = (title?: string): string => {
     "from-pink-500 to-rose-600",
     "from-indigo-500 to-blue-600",
   ];
-
   if (!title) return colors[0];
-
-  const index = title.charCodeAt(0) % colors.length;
-  return colors[index];
+  return colors[title.charCodeAt(0) % colors.length];
 };
 
-// Проверка, развернут ли поиск
-const isExpanded = (): boolean => {
-  return isSearchFocused.value || searchQuery.value.length > 0;
-};
+const isExpanded = (): boolean =>
+  isSearchFocused.value || searchQuery.value.length > 0;
 
-// Активация поиска
 const activateSearch = (): void => {
-  if (searchInput.value) {
-    searchInput.value.focus();
-  }
+  searchInput.value?.focus();
 };
 
-// Обработка поиска
 const handleSearch = (): void => {
-  // Здесь можно добавить логику поиска
   console.log("Search query:", searchQuery.value);
 };
 
-// Очистка поиска
 const clearSearch = (): void => {
   searchQuery.value = "";
-  if (searchInput.value) {
-    searchInput.value.focus();
-  }
+  searchInput.value?.focus();
 };
 </script>
+
+<style scoped>
+/* Заголовок: тот же фон и рамка, что и у поиска */
+.hdr-title {
+  color: var(--header-text);
+  background: var(--header-glass-bg);
+  border: 1px solid var(--header-border);
+  transition:
+    background-color var(--header-anim) ease-out,
+    border-color var(--header-anim) ease-out;
+}
+.hdr-title:hover {
+  background: color-mix(in srgb, var(--header-glass-bg), var(--header-hover));
+}
+
+/* Поиск */
+.hdr-search {
+  width: var(--header-search-width);
+  background: var(--header-glass-bg);
+  border-color: var(--header-border);
+  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  transition:
+    width var(--header-anim) ease-out,
+    background-color var(--header-anim) ease-out,
+    border-color var(--header-anim) ease-out,
+    box-shadow var(--header-anim) ease-out;
+}
+
+.hdr-search-open {
+  width: var(--header-search-width-open);
+}
+
+.hdr-search-focus {
+  background: var(--header-glass-bg-focus);
+  border-color: var(--header-border-focus);
+  box-shadow: 0 10px 15px var(--header-glow-focus);
+}
+
+.hdr-icon {
+  color: var(--header-icon);
+}
+.hdr-icon-active {
+  color: var(--header-icon-active);
+}
+.hdr-clear:hover {
+  background: var(--header-hover);
+  color: var(--header-text);
+}
+
+.hdr-input {
+  color: var(--header-text);
+}
+.hdr-input::placeholder {
+  color: var(--header-placeholder);
+}
+</style>

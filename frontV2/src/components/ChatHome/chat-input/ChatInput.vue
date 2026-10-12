@@ -1,7 +1,10 @@
 <!-- src/components/ChatInputPanel.vue -->
 <script setup lang="ts">
 import { ref, watch, nextTick } from "vue";
-import AttachmentMenu from "./AttachmentMenu.vue";
+import { storeToRefs } from "pinia";
+import { useContextMenuStore } from "@/stores/contexMenu";
+import { getAttachmentMenuItems } from "@/config/contextMenu/attachment";
+import AttachmentTray from "./AttachmentTray.vue";
 
 const props = defineProps<{
   modelValue: string;
@@ -15,36 +18,57 @@ const emit = defineEmits<{
 }>();
 
 const textareaRef = ref<HTMLTextAreaElement>();
-const isFocused = ref(false);
 
-// Автоматическое изменение высоты
+// --- Вложения ---
+const contextMenuStore = useContextMenuStore();
+const { isOpen: isMenuOpen } = storeToRefs(contextMenuStore);
+
+const plusBtnRef = ref<HTMLButtonElement>();
+const fileInputRef = ref<HTMLInputElement>();
+const acceptTypes = ref("");
+
+const pickFiles = (accept: string) => {
+  acceptTypes.value = accept;
+  nextTick(() => fileInputRef.value?.click());
+};
+
+const toggleAttachmentMenu = () => {
+  if (!plusBtnRef.value) return;
+  contextMenuStore.toggleAt(
+    plusBtnRef.value,
+    getAttachmentMenuItems({
+      onPickImage: () => pickFiles("image/*,video/*"),
+      onPickFile: () => pickFiles("*/*"),
+    }),
+    "top",
+  );
+};
+
+const onFilesSelected = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  if (input.files?.length) emit("upload-files", input.files);
+  input.value = "";
+};
+
+// Автоматическая высота. Максимум берётся из --input-max-height
 const autoResize = () => {
   const textarea = textareaRef.value;
   if (!textarea) return;
+  const max = parseFloat(getComputedStyle(textarea).maxHeight) || 150;
   textarea.style.height = "auto";
-  textarea.style.height = `${Math.min(textarea.scrollHeight, 150)}px`;
+  textarea.style.height = `${Math.min(textarea.scrollHeight, max)}px`;
 };
 
-// Обработка ввода
 const onInput = (event: Event) => {
   const target = event.target as HTMLTextAreaElement;
   emit("update:modelValue", target.value);
   autoResize();
 };
 
-// Отправка сообщения
 const handleSend = () => {
-  if (props.modelValue.trim()) {
-    emit("send");
-  }
+  if (props.modelValue.trim()) emit("send");
 };
 
-// Проброс файлов из компонента меню
-const handleFiles = (files: FileList) => {
-  emit("upload-files", files);
-};
-
-// Сброс высоты при очистке инпута извне
 watch(
   () => props.modelValue,
   async (newValue) => {
@@ -58,101 +82,81 @@ watch(
 
 <template>
   <div class="w-full max-w-4xl mx-auto px-4 pb-6">
-    <!-- 
-      ГЛАВНЫЙ КОНТЕЙНЕР
-      Привязываем CSS-переменные для интеграции с вашими JSON-модами 
-    -->
-    <div
-      class="relative group rounded-[2rem]"
-      style="
-        --local-bg: var(--input-bg, rgba(15, 23, 42, 0.45));
-        --local-glow: var(--input-glow, #ffffff);
-        --local-blur: var(--input-blur, 24px);
-      "
-    >
-      <!-- 
-        1. СЛОЙ ЖИДКОГО СТЕКЛА
-        Перекрывает вращающийся фон, сохраняя заданный цвет и размытие.
-      -->
-      <div
-        class="absolute inset-0 rounded-[2rem] transition-all duration-300 shadow-[0_8px_32px_rgba(0,0,0,0.3)] group-focus-within:shadow-[0_8px_32px_rgba(0,0,0,0.5)] border border-white/10"
-        style="
-          background-color: var(--local-bg);
-          backdrop-filter: blur(var(--local-blur));
-          -webkit-backdrop-filter: blur(var(--local-blur));
-          box-shadow:
-            inset 0 2px 4px rgba(255, 255, 255, 0.05),
-            inset 0 -1px 2px rgba(0, 0, 0, 0.2);
-        "
-      ></div>
+    <div class="ci-root relative group">
+      <!-- Панель вложений: внутри .ci-root, чтобы bottom-full считался от поля ввода -->
+      <AttachmentTray />
 
-      <!-- 
-        2. ВРАЩАЮЩАЯСЯ РАМКА С МАСКОЙ
-        Видна только по краям (1.5px), центр вырезан маской.
-        Появляется только при фокусе (group-focus-within:opacity-100).
-      -->
+      <!-- 1. Стекло -->
+      <div class="ci-glass absolute inset-0"></div>
+
+      <!-- 2. Вращающаяся рамка (видна при фокусе) -->
       <div
-        class="absolute inset-0 rounded-[2rem] pointer-events-none p-[1.5px] overflow-hidden opacity-0 group-focus-within:opacity-100 transition-opacity duration-700 z-0"
-        style="
-          -webkit-mask:
-            linear-gradient(#fff 0 0) content-box,
-            linear-gradient(#fff 0 0);
-          -webkit-mask-composite: xor;
-          mask:
-            linear-gradient(#fff 0 0) content-box,
-            linear-gradient(#fff 0 0);
-          mask-composite: exclude;
-        "
+        class="ci-glow-wrap absolute inset-0 pointer-events-none overflow-hidden opacity-0 group-focus-within:opacity-100 transition-opacity duration-700 z-0"
       >
-        <div
-          class="absolute -inset-[150%] animate-[spin_4s_linear_infinite]"
-          style="
-            background: conic-gradient(
-              from 0deg,
-              transparent 0%,
-              var(--local-glow) 20%,
-              transparent 40%,
-              transparent 50%,
-              var(--local-glow) 70%,
-              transparent 90%,
-              transparent 100%
-            );
-          "
-        ></div>
+        <div class="ci-glow-spin absolute -inset-[150%]"></div>
       </div>
 
-      <!-- 
-        3. КОНТЕНТ (Инпут, Кнопки)
-      -->
+      <!-- 3. Контент -->
       <div class="relative z-10 flex items-end gap-3 px-3 py-3">
-        <!-- Кнопка вложений (+) с выпадающим меню -->
-        <AttachmentMenu @upload-files="handleFiles" class="mb-0.5" />
+        <button
+          ref="plusBtnRef"
+          type="button"
+          title="Меню"
+          @mousedown.stop
+          @click="toggleAttachmentMenu"
+          class="mb-0.5 flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition-all duration-300"
+          :class="
+            isMenuOpen
+              ? 'bg-accent text-white shadow-[0_0_15px_var(--color-accent)]'
+              : 'bg-surface-bright/50 text-on-surface-variant hover:bg-surface-bright hover:text-on-surface'
+          "
+        >
+          <svg
+            class="w-5 h-5 transform transition-transform duration-300"
+            :class="{ 'rotate-45': isMenuOpen }"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              stroke-width="2"
+              d="M12 4v16m8-8H4"
+            />
+          </svg>
+        </button>
 
-        <!-- Поле ввода текста -->
+        <input
+          ref="fileInputRef"
+          type="file"
+          multiple
+          class="hidden"
+          :accept="acceptTypes"
+          @change="onFilesSelected"
+        />
+
         <div class="flex-1 relative min-w-0 py-1">
           <textarea
             ref="textareaRef"
             :value="modelValue"
             @input="onInput"
             @keydown.enter.exact.prevent="handleSend"
-            @focus="isFocused = true"
-            @blur="isFocused = false"
             :placeholder="placeholder || 'Напишите сообщение...'"
             rows="1"
-            class="w-full bg-transparent text-slate-100 placeholder:text-slate-400 focus:outline-none text-[15px] leading-relaxed resize-none overflow-y-auto max-h-[150px] break-words whitespace-pre-wrap scrollbar-none"
+            class="ci-textarea w-full bg-transparent focus:outline-none leading-relaxed resize-none overflow-y-auto break-words whitespace-pre-wrap"
           ></textarea>
         </div>
 
-        <!-- Кнопка отправки -->
         <button
           @click="handleSend"
           :disabled="!modelValue.trim()"
-          class="flex-shrink-0 w-10 h-10 mb-0.5 flex items-center justify-center rounded-full transition-all duration-300"
-          :class="[
+          class="ci-send flex-shrink-0 w-10 h-10 mb-0.5 flex items-center justify-center rounded-full transition-all duration-300"
+          :class="
             modelValue.trim()
-              ? 'bg-sky-500 text-white hover:bg-sky-400 hover:scale-110 active:scale-95 shadow-[0_0_15px_rgba(14,165,233,0.4)]'
-              : 'bg-white/5 text-slate-500 cursor-not-allowed',
-          ]"
+              ? 'ci-send-active hover:scale-110 active:scale-95'
+              : 'bg-white/5 text-on-surface-variant/50 cursor-not-allowed'
+          "
         >
           <svg
             class="w-4 h-4 transform transition-transform duration-200"
@@ -169,12 +173,76 @@ watch(
 </template>
 
 <style scoped>
-/* Скрываем стандартный скроллбар */
-.scrollbar-none::-webkit-scrollbar {
+.ci-root,
+.ci-glass,
+.ci-glow-wrap {
+  border-radius: var(--input-radius);
+}
+
+.ci-glass {
+  background-color: var(--input-bg);
+  border: 1px solid var(--input-border);
+  backdrop-filter: blur(var(--input-blur));
+  -webkit-backdrop-filter: blur(var(--input-blur));
+  box-shadow:
+    var(--input-shadow),
+    inset 0 2px 4px rgba(255, 255, 255, 0.05),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.2);
+}
+
+/* Рамка: вырезаем центр маской, остаётся только кольцо толщиной --input-glow-width */
+.ci-glow-wrap {
+  padding: var(--input-glow-width);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+}
+
+.ci-glow-spin {
+  opacity: var(--input-glow-opacity);
+  background: conic-gradient(
+    from 0deg,
+    transparent 0%,
+    var(--input-glow) 20%,
+    transparent 40%,
+    transparent 50%,
+    var(--input-glow-2) 70%,
+    transparent 90%,
+    transparent 100%
+  );
+  animation: ci-spin var(--input-glow-speed) linear infinite;
+}
+
+@keyframes ci-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ci-textarea {
+  color: var(--input-text);
+  font-size: var(--input-font-size);
+  max-height: var(--input-max-height);
+  scrollbar-width: none;
+}
+.ci-textarea::-webkit-scrollbar {
   display: none;
 }
-.scrollbar-none {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
+.ci-textarea::placeholder {
+  color: var(--input-placeholder);
+}
+
+.ci-send-active {
+  background: var(--input-send-bg);
+  color: var(--input-send-text);
+  box-shadow: 0 0 15px var(--input-send-glow);
+}
+.ci-send-active:hover {
+  background: var(--input-send-bg-hover);
 }
 </style>
