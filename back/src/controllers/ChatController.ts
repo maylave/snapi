@@ -1,165 +1,170 @@
-import { ChatDbService } from '../repositories/ChatRepository.js'
-import { UserController } from './UserController.js'
-import { sendTextToDevice } from '../network/NetworkManager.js'
-import { appServer } from '../api/AppServer.js'
+// back/src/controllers/ChatController.ts
+import { ChatDbService } from "../repositories/ChatRepository.js";
+import { UserController } from "./UserController.js";
+import { sendTextToDevice } from "../network/NetworkManager.js";
+import { appServer } from "../api/AppServer.js";
 
-export type NodeAction = 'CREATE' | 'UPDATE' | 'DELETE' | 'MOVE'
+export type NodeAction = "CREATE" | "UPDATE" | "DELETE" | "MOVE";
 
 export interface NetworkPacket {
-	type: string
-	senderDeviceId: string
-	payload: any
+  type: string;
+  senderDeviceId: string;
+  payload: any;
 }
 
 export class ChatController {
-	private chatDb: ChatDbService
+  private chatDb: ChatDbService;
 
-	constructor(
-		private myDeviceId: string,
-		private userController: UserController
-	) {
-		this.chatDb = new ChatDbService()
-	}
+  constructor(
+    private myDeviceId: string,
+    private userController: UserController,
+  ) {
+    this.chatDb = new ChatDbService();
+  }
 
-	async createNode(
-		parentId: string,
-		type: 'folder' | 'chat',
-		name: string,
-		metadata: Record<string, any> | null = null
-	) {
-		const node = await this.chatDb.createNode(
-			name,
-			parentId,
-			type,
-			metadata || {}
-		)
+  async createNode(
+    parentId: string | null | undefined, // Разрешаем null для корневых узлов
+    type: "folder" | "chat",
+    name: string,
+    metadata: Record<string, any> | null = null,
+  ) {
+    const node = await this.chatDb.createNode(
+      name,
+      parentId,
+      type,
+      metadata || {},
+    );
 
-		await this.broadcastEvent('CREATE', { node })
+    await this.broadcastEvent("CREATE", { node });
 
-		// Уведомляем фронтенд о создании локального узла
-		appServer.notifyChatCreated(node)
-		appServer.notifySuccess('Успех', `Узел "${name}" успешно создан`)
+    // Уведомляем фронтенд о создании локального узла
+    appServer.notifyChatCreated(node);
+    appServer.notifySuccess("Успех", `Узел "${name}" успешно создан`);
 
-		return node
-	}
+    return node;
+  }
 
-	async updateNode(
-		id: string,
-		updates: Partial<{ name: string; metadata: Record<string, any> }>
-	) {
-		await this.chatDb.editChat(id, updates)
-		await this.broadcastEvent('UPDATE', { id, updates })
+  async updateNode(
+    id: string,
+    updates: Partial<{ name: string; metadata: Record<string, any> }>,
+  ) {
+    await this.chatDb.editChat(id, updates);
+    await this.broadcastEvent("UPDATE", { id, updates });
 
-		// Оповещаем UI об изменении
-		appServer.notify('chat:updated', { id, updates })
-	}
+    // Оповещаем UI об изменении
+    appServer.notify("chat:updated", { id, updates });
+  }
 
-	async moveNode(id: string, newParentId: string | null) {
-		await this.chatDb.dragChat(id, newParentId)
-		await this.broadcastEvent('MOVE', { id, newParentId })
+  // Алиас для вызова из chatHandlers.ts
+  async editNode(
+    id: string,
+    updates: Partial<{ name: string; metadata: Record<string, any> }>,
+  ) {
+    return await this.updateNode(id, updates);
+  }
 
-		// Оповещаем UI о перемещении
-		appServer.notify('chat:moved', { id, newParentId })
-	}
+  async moveNode(id: string, newParentId: string | null | undefined) {
+    await this.chatDb.dragChat(id, newParentId);
+    await this.broadcastEvent("MOVE", { id, newParentId });
 
-	async deleteNode(id: string) {
-		await this.chatDb.deleteChat(id)
-		await this.broadcastEvent('DELETE', { id })
+    // Оповещаем UI о перемещении
+    appServer.notify("chat:moved", { id, newParentId });
+  }
 
-		// Даем команду фронтенду убрать узел с экрана
-		appServer.notifyChatDeleted(id)
-		appServer.notifySuccess('Успех', 'Узел удален')
-	}
+  async deleteNode(id: string) {
+    await this.chatDb.deleteChat(id);
+    await this.broadcastEvent("DELETE", { id });
 
-	async loadInitialData() {
-		const allNodes = await this.chatDb.getAllNodes()
-		return allNodes
-	}
+    // Даем команду фронтенду убрать узел с экрана
+    appServer.notifyChatDeleted(id);
+    appServer.notifySuccess("Успех", "Узел удален");
+  }
 
-	async handleIncomingPacket(packet: NetworkPacket) {
-		if (
-			packet.type !== 'NODE_SYNC' ||
-			packet.senderDeviceId === this.myDeviceId
-		) {
-			return
-		}
+  async loadInitialData() {
+    const allNodes = await this.chatDb.getAllNodes();
+    return allNodes;
+  }
 
-		// Проверяем, доверяем ли мы устройству
-		const isTrusted = await this.userController.isDeviceTrusted(
-			packet.senderDeviceId
-		)
+  async handleIncomingPacket(packet: NetworkPacket) {
+    if (
+      packet.type !== "NODE_SYNC" ||
+      packet.senderDeviceId === this.myDeviceId
+    ) {
+      return;
+    }
 
-		if (!isTrusted) {
-			console.warn(
-				`[ChatController] Отклонена синхронизация от недоверенного устройства: ${packet.senderDeviceId}`
-			)
-			// Предупреждаем фронтенд о попытке несанкционированного доступа
-			appServer.notifyError(
-				'Блокировка',
-				`Отклонена синхронизация от недоверенного устройства: ${packet.senderDeviceId}`
-			)
-			return
-		}
+    // Проверяем, доверяем ли мы устройству
+    const isTrusted = await this.userController.isDeviceTrusted(
+      packet.senderDeviceId,
+    );
 
-		try {
-			const payload = packet.payload
-			const action = payload.action as NodeAction
-			const data = payload.data
+    if (!isTrusted) {
+      console.warn(
+        `[ChatController] Отклонена синхронизация от недоверенного устройства: ${packet.senderDeviceId}`,
+      );
+      appServer.notifyError(
+        "Блокировка",
+        `Отклонена синхронизация от недоверенного устройства: ${packet.senderDeviceId}`,
+      );
+      return;
+    }
 
-			switch (action) {
-				case 'CREATE':
-					await this.chatDb.insertRawNode(data.node)
-					// Мгновенно отрисовываем прилетевший по сети чат
-					appServer.notifyChatCreated(data.node)
-					appServer.notifySync('chat', 'synced')
-					break
-				case 'UPDATE':
-					await this.chatDb.editChat(data.id, data.updates)
-					appServer.notify('chat:updated', {
-						id: data.id,
-						updates: data.updates
-					})
-					break
-				case 'MOVE':
-					await this.chatDb.dragChat(data.id, data.newParentId)
-					appServer.notify('chat:moved', {
-						id: data.id,
-						newParentId: data.newParentId
-					})
-					break
-				case 'DELETE':
-					await this.chatDb.deleteChat(data.id)
-					// Убираем удаленный на другом устройстве чат
-					appServer.notifyChatDeleted(data.id)
-					break
-			}
-		} catch (error: any) {
-			console.error(
-				'[ChatController] Ошибка обработки входящего пакета:',
-				error
-			)
-			appServer.notifyError('Ошибка синхронизации сети', error.message)
-		}
-	}
+    try {
+      const payload = packet.payload;
+      const action = payload.action as NodeAction;
+      const data = payload.data;
 
-	private async broadcastEvent(action: NodeAction, data: any) {
-		const payloadObject = {
-			action,
-			data,
-			timestamp: Date.now()
-		}
+      switch (action) {
+        case "CREATE":
+          await this.chatDb.insertRawNode(data.node);
+          appServer.notifyChatCreated(data.node);
+          appServer.notifySync("chat", "synced");
+          break;
+        case "UPDATE":
+          await this.chatDb.editChat(data.id, data.updates);
+          appServer.notify("chat:updated", {
+            id: data.id,
+            updates: data.updates,
+          });
+          break;
+        case "MOVE":
+          await this.chatDb.dragChat(data.id, data.newParentId);
+          appServer.notify("chat:moved", {
+            id: data.id,
+            newParentId: data.newParentId,
+          });
+          break;
+        case "DELETE":
+          await this.chatDb.deleteChat(data.id);
+          appServer.notifyChatDeleted(data.id);
+          break;
+      }
+    } catch (error: any) {
+      console.error(
+        "[ChatController] Ошибка обработки входящего пакета:",
+        error,
+      );
+      appServer.notifyError("Ошибка синхронизации сети", error.message);
+    }
+  }
 
-		const packet: NetworkPacket = {
-			type: 'NODE_SYNC',
-			senderDeviceId: this.myDeviceId,
-			payload: payloadObject
-		}
+  private async broadcastEvent(action: NodeAction, data: any) {
+    const payloadObject = {
+      action,
+      data,
+      timestamp: Date.now(),
+    };
 
-		// Получаем только доверенные устройства для рассылки
-		const trustedDevices = await this.userController.getAllTrustedDevices()
+    const packet: NetworkPacket = {
+      type: "NODE_SYNC",
+      senderDeviceId: this.myDeviceId,
+      payload: payloadObject,
+    };
 
-		for (const device of trustedDevices) {
-			sendTextToDevice(device.deviceId, packet)
-		}
-	}
+    const trustedDevices = await this.userController.getAllTrustedDevices();
+
+    for (const device of trustedDevices) {
+      sendTextToDevice(device.deviceId, packet);
+    }
+  }
 }

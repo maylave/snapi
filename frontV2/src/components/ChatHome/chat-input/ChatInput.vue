@@ -1,10 +1,10 @@
-<!-- src/components/ChatInputPanel.vue -->
+<!-- src/components/ChatHome/chat-input/ChatInput.vue -->
 <script setup lang="ts">
-import { ref, watch, nextTick } from "vue";
-import { storeToRefs } from "pinia";
-import { useContextMenuStore } from "@/stores/contexMenu";
-import { getAttachmentMenuItems } from "@/config/contextMenu/attachment";
-import AttachmentTray from "./AttachmentTray.vue";
+import { Plus, X as XIcon, Send, Check, Maximize2 } from "lucide-vue-next";
+import AttachmentPicker from "@/components/ui/AttachmentPicker.vue";
+import { useChatInput } from "@/composables/useChatInput";
+import { useMessagesStore } from "@/stores/messages";
+import type { ChatAttachment } from "@/config/chatInput";
 
 const props = defineProps<{
   modelValue: string;
@@ -13,118 +13,215 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   "update:modelValue": [value: string];
-  send: [];
-  "upload-files": [files: FileList];
+  send: [payload: { text: string; attachments: ChatAttachment[] }];
+  "upload-files": [files: File[]];
 }>();
 
-const textareaRef = ref<HTMLTextAreaElement>();
+const messagesStore = useMessagesStore();
 
-// --- Вложения ---
-const contextMenuStore = useContextMenuStore();
-const { isOpen: isMenuOpen } = storeToRefs(contextMenuStore);
-
-const plusBtnRef = ref<HTMLButtonElement>();
-const fileInputRef = ref<HTMLInputElement>();
-const acceptTypes = ref("");
-
-const pickFiles = (accept: string) => {
-  acceptTypes.value = accept;
-  nextTick(() => fileInputRef.value?.click());
+const openAdvancedEditor = () => {
+  messagesStore.openEditor(props.modelValue);
+  emit("update:modelValue", "");
 };
 
-const toggleAttachmentMenu = () => {
-  if (!plusBtnRef.value) return;
-  contextMenuStore.toggleAt(
-    plusBtnRef.value,
-    getAttachmentMenuItems({
-      onPickImage: () => pickFiles("image/*,video/*"),
-      onPickFile: () => pickFiles("*/*"),
-    }),
-    "top",
-  );
-};
-
-const onFilesSelected = (event: Event) => {
-  const input = event.target as HTMLInputElement;
-  if (input.files?.length) emit("upload-files", input.files);
-  input.value = "";
-};
-
-// Автоматическая высота. Максимум берётся из --input-max-height
-const autoResize = () => {
-  const textarea = textareaRef.value;
-  if (!textarea) return;
-  const max = parseFloat(getComputedStyle(textarea).maxHeight) || 150;
-  textarea.style.height = "auto";
-  textarea.style.height = `${Math.min(textarea.scrollHeight, max)}px`;
-};
-
-const onInput = (event: Event) => {
-  const target = event.target as HTMLTextAreaElement;
-  emit("update:modelValue", target.value);
-  autoResize();
-};
-
-const handleSend = () => {
-  if (props.modelValue.trim()) emit("send");
-};
-
-watch(
-  () => props.modelValue,
-  async (newValue) => {
-    if (!newValue) {
-      await nextTick();
-      autoResize();
-    }
-  },
-);
+const {
+  textareaRef,
+  fileInputRef,
+  plusBtnRef,
+  acceptTypes,
+  showBigPicker,
+  attachments,
+  isDraggingOver,
+  activeCreator,
+  creatorInput,
+  creatorMeta,
+  isMenuOpen,
+  isPlusActive,
+  canSend,
+  fullAttachmentItems,
+  onFilesSelected,
+  onPaste,
+  onDrop,
+  confirmCreator,
+  removeAttachment,
+  handlePlusAction,
+  onInput,
+  handleSend,
+  getAttachmentIcon,
+} = useChatInput({
+  modelValue: () => props.modelValue,
+  onUpdateModelValue: (val) => emit("update:modelValue", val),
+  onSend: (payload) => emit("send", payload),
+  onUploadFiles: (files) => emit("upload-files", files),
+});
 </script>
 
 <template>
-  <div class="w-full max-w-4xl mx-auto px-4 pb-6">
+  <div
+    class="w-full mx-auto px-4 pb-6 mt-auto shrink-0 flex flex-col justify-end relative"
+    @dragover.prevent="isDraggingOver = true"
+    @dragleave.prevent="isDraggingOver = false"
+    @drop.prevent="onDrop"
+  >
+    <!-- 1. БЛОК НАД ИНПУТОМ: Конструктор для Кода / Списка / Ссылки -->
+    <Transition name="picker">
+      <div
+        v-if="activeCreator"
+        class="mb-3 p-3 rounded-2xl border backdrop-blur-xl flex flex-col gap-2 shadow-xl z-20 relative"
+        style="
+          background: var(--menu-bg, rgba(15, 23, 42, 0.85));
+          border-color: var(--menu-border, rgba(255, 255, 255, 0.1));
+          color: var(--input-text, #fff);
+        "
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold uppercase opacity-70">
+            {{
+              activeCreator === "code"
+                ? "Добавить сниппет кода"
+                : activeCreator === "todo"
+                  ? "Добавить чек-лист (каждый пункт с новой строки)"
+                  : "Добавить ссылку"
+            }}
+          </span>
+          <input
+            v-if="activeCreator === 'code' || activeCreator === 'link'"
+            v-model="creatorMeta"
+            :placeholder="
+              activeCreator === 'code' ? 'Язык (ts, py...)' : 'Название'
+            "
+            class="text-xs px-2 py-1 rounded bg-white/5 border border-white/10 focus:outline-none"
+          />
+        </div>
+
+        <textarea
+          v-model="creatorInput"
+          rows="3"
+          :placeholder="
+            activeCreator === 'code'
+              ? 'Вставьте код сюда...'
+              : activeCreator === 'todo'
+                ? 'Купить молоко\nСделать рефакторинг'
+                : 'https://example.com'
+          "
+          class="w-full text-xs font-mono p-2 rounded-lg bg-black/20 focus:outline-none resize-none"
+        ></textarea>
+
+        <div class="flex justify-end gap-2">
+          <button
+            type="button"
+            @click="activeCreator = null"
+            class="text-xs px-3 py-1 rounded-lg hover:bg-white/10 transition-colors"
+          >
+            Отмена
+          </button>
+          <button
+            type="button"
+            @click="confirmCreator"
+            class="text-xs px-3 py-1 rounded-lg bg-sky-500 text-white flex items-center gap-1 hover:brightness-110 transition-all shadow-md shadow-sky-500/20"
+          >
+            <Check class="w-3.5 h-3.5" /> Добавить
+          </button>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- 2. БЛОК НАД ИНПУТОМ: Трей выбранных файлов -->
+    <Transition name="picker">
+      <div
+        v-if="attachments.length > 0"
+        class="flex gap-2 mb-3 px-1 overflow-x-auto custom-scrollbar z-20 relative"
+      >
+        <div
+          v-for="item in attachments"
+          :key="item.id"
+          class="flex items-center gap-3 pl-3 pr-2 py-2 rounded-full border backdrop-blur-md transition-all hover:bg-white/5 shrink-0 shadow-lg"
+          style="
+            background: var(--input-bg, rgba(15, 23, 42, 0.6));
+            border-color: var(--menu-border, rgba(255, 255, 255, 0.1));
+            color: var(--input-text, #fff);
+          "
+        >
+          <div
+            class="size-8 rounded-full flex items-center justify-center bg-white/5 shrink-0 overflow-hidden"
+          >
+            <img
+              v-if="item.previewUrl"
+              :src="item.previewUrl"
+              class="w-full h-full object-cover"
+            />
+            <span
+              v-else-if="item.kind === 'color'"
+              class="w-full h-full rounded-full border border-white/20"
+              :style="{ backgroundColor: item.color }"
+            />
+            <component
+              v-else
+              :is="getAttachmentIcon(item)"
+              class="w-4 h-4 opacity-70"
+            />
+          </div>
+
+          <div class="flex flex-col min-w-0 max-w-[160px]">
+            <span class="text-sm font-medium truncate leading-tight">
+              {{ item.title }}
+            </span>
+            <span class="text-xs opacity-50 uppercase leading-tight truncate">
+              {{ item.subtitle }}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            @click="removeAttachment(item.id)"
+            class="size-6 flex items-center justify-center rounded-full hover:bg-white/10 transition-colors ml-1"
+          >
+            <XIcon class="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </Transition>
+
+    <!-- 3. ОСНОВНОЕ ПОЛЕ ВВОДА (Таблетка) -->
     <div class="ci-root relative group">
-      <!-- Панель вложений: внутри .ci-root, чтобы bottom-full считался от поля ввода -->
-      <AttachmentTray />
+      <div
+        class="ci-glass absolute inset-0 transition-all"
+        :class="{
+          'ring-2 ring-sky-400 shadow-[0_0_15px_rgba(56,189,248,0.3)]':
+            isDraggingOver,
+        }"
+      ></div>
 
-      <!-- 1. Стекло -->
-      <div class="ci-glass absolute inset-0"></div>
-
-      <!-- 2. Вращающаяся рамка (видна при фокусе) -->
       <div
         class="ci-glow-wrap absolute inset-0 pointer-events-none overflow-hidden opacity-0 group-focus-within:opacity-100 transition-opacity duration-700 z-0"
       >
         <div class="ci-glow-spin absolute -inset-[150%]"></div>
       </div>
 
-      <!-- 3. Контент -->
-      <div class="relative z-10 flex items-end gap-3 px-3 py-3">
+      <div class="relative z-10 flex items-end gap-2.5 px-3 py-3">
+        <!-- Кнопка Плюс / Крестик -->
         <button
           ref="plusBtnRef"
           type="button"
-          title="Меню"
+          :title="isPlusActive ? 'Отменить выбор' : 'Меню вложений'"
           @mousedown.stop
-          @click="toggleAttachmentMenu"
+          @click="handlePlusAction"
           class="mb-0.5 flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition-all duration-300"
           :class="
-            isMenuOpen
-              ? 'bg-accent text-white shadow-[0_0_15px_var(--color-accent)]'
-              : 'bg-surface-bright/50 text-on-surface-variant hover:bg-surface-bright hover:text-on-surface'
+            isPlusActive
+              ? 'bg-sky-400 text-white shadow-[0_0_15px_rgba(56,189,248,0.5)] rotate-0'
+              : 'bg-white/5 text-white/50 hover:bg-white/10 hover:text-white'
           "
         >
-          <svg
-            class="w-5 h-5 transform transition-transform duration-300"
-            :class="{ 'rotate-45': isMenuOpen }"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M12 4v16m8-8H4"
+          <Transition name="icon-fade" mode="out-in">
+            <XIcon v-if="isPlusActive" key="x" class="w-5 h-5" />
+            <Plus
+              v-else
+              key="plus"
+              class="w-5 h-5 transform transition-transform duration-300"
+              :class="{ 'rotate-45': isMenuOpen && !isPlusActive }"
             />
-          </svg>
+          </Transition>
         </button>
 
         <input
@@ -136,11 +233,13 @@ watch(
           @change="onFilesSelected"
         />
 
+        <!-- Поле ввода текста -->
         <div class="flex-1 relative min-w-0 py-1">
           <textarea
             ref="textareaRef"
             :value="modelValue"
             @input="onInput"
+            @paste="onPaste"
             @keydown.enter.exact.prevent="handleSend"
             :placeholder="placeholder || 'Напишите сообщение...'"
             rows="1"
@@ -148,26 +247,43 @@ watch(
           ></textarea>
         </div>
 
+        <!-- 🌟 Кнопка открытия продвинутого редактора заметок -->
         <button
+          type="button"
+          title="Развернуть в редактор заметок"
+          class="mb-0.5 flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-white/5 text-white/50 hover:bg-white/10 hover:text-white transition-all duration-200"
+          @click="openAdvancedEditor"
+        >
+          <Maximize2 class="w-4 h-4" />
+        </button>
+
+        <!-- Кнопка отправки -->
+        <button
+          type="button"
           @click="handleSend"
-          :disabled="!modelValue.trim()"
+          :disabled="!canSend"
           class="ci-send flex-shrink-0 w-10 h-10 mb-0.5 flex items-center justify-center rounded-full transition-all duration-300"
           :class="
-            modelValue.trim()
+            canSend
               ? 'ci-send-active hover:scale-110 active:scale-95'
-              : 'bg-white/5 text-on-surface-variant/50 cursor-not-allowed'
+              : 'bg-white/5 text-white/30 cursor-not-allowed'
           "
         >
-          <svg
+          <Send
             class="w-4 h-4 transform transition-transform duration-200"
-            :class="{ 'translate-x-[1px] rotate-12': modelValue.trim() }"
-            fill="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-          </svg>
+            :class="{ 'translate-x-[1px] rotate-12': canSend }"
+          />
         </button>
       </div>
+
+      <Transition name="picker">
+        <AttachmentPicker
+          v-if="showBigPicker"
+          :items="fullAttachmentItems"
+          @close="showBigPicker = false"
+          class="absolute bottom-full left-0 mb-3 z-30"
+        />
+      </Transition>
     </div>
   </div>
 </template>
@@ -176,23 +292,22 @@ watch(
 .ci-root,
 .ci-glass,
 .ci-glow-wrap {
-  border-radius: var(--input-radius);
+  border-radius: var(--input-radius, 32px);
 }
 
 .ci-glass {
-  background-color: var(--input-bg);
-  border: 1px solid var(--input-border);
-  backdrop-filter: blur(var(--input-blur));
-  -webkit-backdrop-filter: blur(var(--input-blur));
+  background-color: var(--input-bg, rgba(15, 23, 42, 0.45));
+  border: 1px solid var(--input-border, rgba(255, 255, 255, 0.1));
+  backdrop-filter: blur(var(--input-blur, 24px));
+  -webkit-backdrop-filter: blur(var(--input-blur, 24px));
   box-shadow:
-    var(--input-shadow),
+    var(--input-shadow, 0 8px 32px rgba(0, 0, 0, 0.3)),
     inset 0 2px 4px rgba(255, 255, 255, 0.05),
     inset 0 -1px 2px rgba(0, 0, 0, 0.2);
 }
 
-/* Рамка: вырезаем центр маской, остаётся только кольцо толщиной --input-glow-width */
 .ci-glow-wrap {
-  padding: var(--input-glow-width);
+  padding: var(--input-glow-width, 1.5px);
   -webkit-mask:
     linear-gradient(#fff 0 0) content-box,
     linear-gradient(#fff 0 0);
@@ -204,18 +319,18 @@ watch(
 }
 
 .ci-glow-spin {
-  opacity: var(--input-glow-opacity);
+  opacity: var(--input-glow-opacity, 1);
   background: conic-gradient(
     from 0deg,
     transparent 0%,
-    var(--input-glow) 20%,
+    var(--input-glow, #fff) 20%,
     transparent 40%,
     transparent 50%,
-    var(--input-glow-2) 70%,
+    var(--input-glow-2, #fff) 70%,
     transparent 90%,
     transparent 100%
   );
-  animation: ci-spin var(--input-glow-speed) linear infinite;
+  animation: ci-spin var(--input-glow-speed, 4s) linear infinite;
 }
 
 @keyframes ci-spin {
@@ -225,24 +340,58 @@ watch(
 }
 
 .ci-textarea {
-  color: var(--input-text);
-  font-size: var(--input-font-size);
-  max-height: var(--input-max-height);
+  color: var(--input-text, #fff);
+  font-size: var(--input-font-size, 15px);
+  max-height: var(--input-max-height, 150px);
   scrollbar-width: none;
 }
 .ci-textarea::-webkit-scrollbar {
   display: none;
 }
 .ci-textarea::placeholder {
-  color: var(--input-placeholder);
+  color: var(--input-placeholder, rgba(255, 255, 255, 0.4));
 }
 
 .ci-send-active {
-  background: var(--input-send-bg);
-  color: var(--input-send-text);
-  box-shadow: 0 0 15px var(--input-send-glow);
+  background: var(--input-send-bg, #38bdf8);
+  color: var(--input-send-text, #fff);
+  box-shadow: 0 0 15px var(--input-send-glow, #38bdf8);
 }
 .ci-send-active:hover {
-  background: var(--input-send-bg-hover);
+  background: var(--input-send-bg-hover, #7dd3fc);
+}
+
+.icon-fade-enter-active,
+.icon-fade-leave-active {
+  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.icon-fade-enter-from {
+  opacity: 0;
+  transform: scale(0.5) rotate(-90deg);
+}
+.icon-fade-leave-to {
+  opacity: 0;
+  transform: scale(0.5) rotate(90deg);
+}
+
+.picker-enter-active,
+.picker-leave-active {
+  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.picker-enter-from,
+.picker-leave-to {
+  opacity: 0;
+  transform: translateY(10px) scale(0.95);
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  height: 4px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+  border-radius: 4px;
 }
 </style>

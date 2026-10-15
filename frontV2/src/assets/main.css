@@ -72,10 +72,10 @@
 	--color-background: #051424;
 	--color-on-background: #d4e4fa;
 
-	/* --- Accent --- */
+	/* --- Accent (hover/active следуют за основным цветом) --- */
 	--color-accent: #4ea8ff;
-	--color-accent-hover: #6bb6ff;
-	--color-accent-active: #3d96ee;
+	--color-accent-hover: color-mix(in srgb, var(--color-accent) 85%, white);
+	--color-accent-active: color-mix(in srgb, var(--color-accent) 85%, black);
 
 	/* ============================================
      ALIASES — следуют за основными токенами
@@ -102,32 +102,75 @@
 	--color-rose-500: var(--color-error);
 
 	/* ============================================
+     GLOBAL: границы и анимации
+     ============================================ */
+	--glass-border-color: #ffffff;
+	--glass-border-opacity: 0.1;
+	--glass-border: color-mix(in srgb,
+			var(--glass-border-color) calc(var(--glass-border-opacity) * 100%),
+			transparent);
+
+	/* Множитель длительности анимаций: 0.5 быстрее, 2 медленнее */
+	--anim-scale: 1;
+
+	/* ============================================
      CONTEXT MENU
      ============================================ */
-	--menu-bg: color-mix(
-		in srgb,
-		var(--color-surface-container) 85%,
-		transparent
-	);
+	--menu-bg-opacity: 0.85;
+	--menu-bg: color-mix(in srgb,
+			var(--color-surface-container) calc(var(--menu-bg-opacity) * 100%),
+			transparent);
 	--menu-text: var(--color-on-surface);
 	--menu-text-muted: var(--color-on-surface-variant);
 	--menu-hover: rgba(255, 255, 255, 0.08);
-	--menu-border: rgba(255, 255, 255, 0.08);
+	--menu-border: var(--glass-border);
 	--menu-danger: var(--color-error);
-	--menu-radius: 1rem;
+	--menu-radius: 16px;
 	--menu-item-radius: 0.625rem;
 	--menu-width: 16rem;
 	--menu-padding: 0.375rem;
 	--menu-blur: 20px;
 	--menu-shadow: 0 20px 40px rgba(0, 0, 0, 0.45);
-	--menu-anim: 120ms;
+	--menu-anim: calc(120ms * var(--anim-scale));
 
 	/* ============================================
      CHAT INPUT
      ============================================ */
-	--input-bg: rgba(15, 23, 42, 0.45);
-	--input-glow: #ffffff;
+	--input-bg-color: #0f172a;
+	--input-bg-opacity: 0.45;
+	--input-bg: color-mix(in srgb,
+			var(--input-bg-color) calc(var(--input-bg-opacity) * 100%),
+			transparent);
+	--input-border: var(--glass-border);
+	--input-radius: 32px;
 	--input-blur: 24px;
+	--input-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+	--input-max-height: 150px;
+	--input-font-size: 15px;
+
+	/* Текст */
+	--input-text: var(--color-on-surface);
+	--input-placeholder: color-mix(in srgb,
+			var(--color-on-surface-variant) 70%,
+			transparent);
+
+	/* Анимированная рамка */
+	--input-glow: #ffffff;
+	/* первый цвет */
+	--input-glow-2: #ffffff;
+	/* второй цвет (сделай другим для двухцветной рамки) */
+	--input-glow-width: 1.5px;
+	/* толщина */
+	--input-glow-speed: 4s;
+	/* время одного оборота */
+	--input-glow-opacity: 1;
+	/* 0 = рамка выключена */
+
+	/* Кнопка отправки */
+	--input-send-bg: var(--color-accent);
+	--input-send-bg-hover: var(--color-accent-hover);
+	--input-send-text: #ffffff;
+	--input-send-glow: var(--color-accent);
 
 	/* ============================================
      TYPOGRAPHY
@@ -191,66 +234,47 @@
 	/* ============================================
      SIDEBAR
      ============================================ */
-
 	--sidebar-width: 280px;
-	--sidebar-item-radius: 0.5rem;
+	--sidebar-item-radius: 8px;
 	--sidebar-active-indicator-width: 3px;
-	--input-bg: rgba(15, 23, 42, 0.45);
-	--input-border: rgba(255, 255, 255, 0.1);
-	--input-radius: 2rem;
-	--input-blur: 24px;
-	--input-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
-	--input-max-height: 150px;
-	--input-font-size: 15px;
-
-	/* Текст */
-	--input-text: var(--color-on-surface);
-	--input-placeholder: color-mix(
-		in srgb,
-		var(--color-on-surface-variant) 70%,
-		transparent
-	);
-
-	/* Анимированная рамка */
-	--input-glow: #ffffff; /* первый цвет */
-	--input-glow-2: #ffffff; /* второй цвет (сделай другим для двухцветной рамки) */
-	--input-glow-width: 1.5px; /* толщина */
-	--input-glow-speed: 4s; /* время одного оборота */
-	--input-glow-opacity: 1; /* 0 = рамка выключена */
-
-	/* Кнопка отправки */
-	--input-send-bg: var(--color-accent);
-	--input-send-bg-hover: var(--color-accent-hover);
-	--input-send-text: #ffffff;
-	--input-send-glow: var(--color-accent);
+	--sidebar-bg-color: #1a1b1e;
+	--sidebar-bg-opacity: 0.4;
+	--sidebar-bg: color-mix(in srgb,
+			var(--sidebar-bg-color) calc(var(--sidebar-bg-opacity) * 100%),
+			transparent);
 
 	/* ============================================
      CHAT HEADER
      ============================================ */
-	--header-glass-bg: rgba(30, 41, 59, 0.4);
-	--header-glass-bg-focus: rgba(30, 41, 59, 0.7);
+	--header-bg-color: #1e293b;
+	--header-bg-opacity: 0.4;
+	--header-glass-bg: color-mix(in srgb,
+			var(--header-bg-color) calc(var(--header-bg-opacity) * 100%),
+			transparent);
+	--header-glass-bg-focus: color-mix(in srgb,
+			var(--header-bg-color) calc(min(1, var(--header-bg-opacity) + 0.3) * 100%),
+			transparent);
 	--header-hover: rgba(255, 255, 255, 0.05);
-	--header-border: rgba(255, 255, 255, 0.1);
-	--header-border-focus: color-mix(
-		in srgb,
-		var(--color-accent) 40%,
-		transparent
-	);
+	--header-border: var(--glass-border);
+	--header-border-focus: color-mix(in srgb,
+			var(--color-accent) 40%,
+			transparent);
 	--header-glow-focus: color-mix(in srgb, var(--color-accent) 10%, transparent);
 	--header-text: var(--color-on-surface);
 	--header-icon: var(--color-on-surface-variant);
 	--header-icon-active: var(--color-accent);
-	--header-placeholder: color-mix(
-		in srgb,
-		var(--color-on-surface-variant) 60%,
-		transparent
-	);
+	--header-placeholder: color-mix(in srgb,
+			var(--color-on-surface-variant) 60%,
+			transparent);
 	--header-search-width: 6.25rem;
 	--header-search-width-open: 25rem;
-	--header-anim: 300ms;
+	--header-anim: calc(300ms * var(--anim-scale));
 
-	--attach-bg: rgba(15, 23, 42, 0.45);
-	--attach-border: rgba(255, 255, 255, 0.1);
+	/* ============================================
+     ATTACHMENTS
+     ============================================ */
+	--attach-bg: var(--input-bg);
+	--attach-border: var(--glass-border);
 	--attach-radius: 1.5rem;
 	--attach-blur: 24px;
 	--attach-gap: 0.5rem;
@@ -258,7 +282,202 @@
 	--attach-muted: var(--color-on-surface-variant);
 	--attach-icon-bg: rgba(255, 255, 255, 0.08);
 	--attach-remove-hover: var(--color-error);
-	--attach-anim: 200ms;
+	--attach-anim: calc(200ms * var(--anim-scale));
+
+	--search-width: 25rem;
+
+	/* ============================================
+     CHAT MESSAGES — Design Tokens
+     ============================================ */
+
+	/* --- Базовые стили пузыря --- */
+	--msg-bg-own: #1f3f5e;
+	/* Фон своего сообщения */
+	--msg-bg-other: #1c2b3c;
+	/* Фон чужого сообщения */
+	--msg-text-own: #d4e4fa;
+	/* Текст своего */
+	--msg-text-other: #d4e4fa;
+	/* Текст чужого */
+
+	/* --- Форма и скругления --- */
+	--msg-radius-base: var(--radius-lg);
+	/* Основное скругление (1rem) */
+	--msg-radius-corner: 0.25rem;
+	/* Острый уголок (4px) */
+	--msg-max-width: 85%;
+	/* Максимальная ширина пузыря */
+
+	/* --- Эффекты стекла --- */
+	--msg-blur: 16px;
+	/* Сила размытия фона */
+	--msg-border: 1px solid var(--glass-border);
+	/* Тонкая обводка */
+	--msg-shadow: 0 4px 20px rgba(0, 0, 0, 0.15);
+	/* Тень */
+
+	/* --- Типографика внутри сообщения --- */
+	--msg-font-size: var(--font-size-body-md);
+	/* Размер текста */
+	--msg-line-height: var(--font-size-body-md--line-height);
+	--msg-timestamp-opacity: 0.4;
+	/* Прозрачность времени */
+
+
+		/* ============================================
+		     EDITOR TOOLBAR
+		     ============================================ */
+			--toolbar-bg: color-mix(in srgb, var(--color-surface-container-lowest) 30%, transparent);
+			--toolbar-border: var(--glass-border);
+			--toolbar-radius: var(--radius-default);
+			--toolbar-anim: calc(200ms * var(--anim-scale));
+		
+			--toolbar-btn-size: 30px;
+			--toolbar-icon-size: 0.875rem;
+			--toolbar-font-size: var(--font-size-label-md);
+			--toolbar-divider-height: 18px;
+		
+			--toolbar-btn-text: var(--color-on-surface-variant);
+			--toolbar-btn-text-hover: var(--color-on-surface);
+			--toolbar-btn-hover: var(--menu-hover);
+			--toolbar-btn-active: color-mix(in srgb, var(--color-accent) 15%, transparent);
+			--toolbar-divider: var(--glass-border);
+		
+			--toolbar-tab-text: var(--color-on-surface-variant);
+			--toolbar-tab-text-active: var(--color-on-surface);
+			--toolbar-tab-indicator: var(--color-accent);
+		
+			/* ============================================
+		     DROPDOWN (UiDropdown; список берёт --menu-* токены)
+		     ============================================ */
+			--dropdown-height: 30px;
+			--dropdown-trigger-bg: color-mix(in srgb, var(--color-surface-container-lowest) 50%, transparent);
+			--dropdown-trigger-border: var(--glass-border);
+			--dropdown-trigger-border-hover: var(--header-border-focus);
+		
+			/* ============================================
+		     EDITOR MODAL — спокойный глассморфизм
+		     ============================================ */
+			--editor-overlay-bg: rgba(2, 8, 16, 0.55);
+			--editor-overlay-blur: 6px;
+			--editor-bg: color-mix(in srgb, var(--color-surface-container) 62%, transparent);
+			--editor-blur: 28px;
+			--editor-saturate: 1.2;
+			--editor-border: color-mix(in srgb, var(--glass-border-color) 8%, transparent);
+			--editor-radius: 20px;
+			--editor-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.5),
+				inset 0 1px 0 rgba(255, 255, 255, 0.06);
+		
+			--editor-sheet-bg: color-mix(in srgb, var(--color-surface-container-lowest) 35%, transparent);
+			--editor-sheet-radius: 14px;
+			--editor-sheet-max-width: 46rem;
+		
+			--editor-block-radius: 12px;
+			--editor-code-bg: color-mix(in srgb, var(--color-surface-container-lowest) 70%, transparent);
+			--editor-file-bg: rgba(255, 255, 255, 0.03);
+}
+/* ============================================
+   EDITOR UI KIT — ЦВЕТОВЫЕ ТЕМЫ РЕДАКТОРА И ХАЙЛАЙТЫ
+   ============================================ */
+:root,
+[data-editor-theme="aether"] {
+	--editor-overlay-bg: rgba(3, 10, 20, 0.78);
+	--editor-overlay-blur: 24px;
+	--editor-sheet-bg: rgba(13, 28, 45, 0.65);
+	--editor-sheet-max-width: 52rem;
+	--editor-sheet-radius: 1.5rem;
+	--editor-block-radius: 0.75rem;
+	--editor-border: rgba(255, 255, 255, 0.08);
+
+	--toolbar-bg: rgba(13, 28, 45, 0.85);
+	--toolbar-border: rgba(255, 255, 255, 0.08);
+	--toolbar-font-size: 12px;
+	--toolbar-tab-text: rgba(212, 228, 250, 0.55);
+	--toolbar-tab-text-active: #d4e4fa;
+	--toolbar-tab-indicator: var(--color-accent, #4ea8ff);
+	--toolbar-divider: rgba(255, 255, 255, 0.1);
+	--toolbar-divider-height: 18px;
+	--toolbar-btn-size: 30px;
+	--toolbar-icon-size: 15px;
+	--toolbar-radius: 8px;
+	--toolbar-anim: 150ms;
+}
+
+/* Тема 2: Obsidian Dark (Глубокий графит + фиолетовый акцент) */
+[data-editor-theme="obsidian"] {
+	--color-accent: #a78bfa;
+	--color-on-surface: #ececf1;
+	--color-on-surface-variant: #9ca3af;
+	--editor-sheet-bg: rgba(22, 22, 29, 0.85);
+	--toolbar-bg: rgba(17, 17, 23, 0.92);
+	--editor-border: rgba(255, 255, 255, 0.07);
+}
+
+/* Тема 3: Nord Frost (Холодный скандинавский сине-серый) */
+[data-editor-theme="nord"] {
+	--color-accent: #88c0d0;
+	--color-on-surface: #eceff4;
+	--color-on-surface-variant: #d8dee9;
+	--editor-sheet-bg: rgba(46, 52, 64, 0.85);
+	--toolbar-bg: rgba(36, 41, 51, 0.92);
+	--editor-border: rgba(216, 222, 233, 0.1);
+}
+
+/* Тема 4: Warm Paper (Светлая бумажная тема для конспектов) */
+[data-editor-theme="paper"] {
+	--color-accent: #2563eb;
+	--color-on-surface: #1e293b;
+	--color-on-surface-variant: #64748b;
+	--editor-sheet-bg: rgba(250, 248, 245, 0.96);
+	--toolbar-bg: rgba(241, 238, 233, 0.95);
+	--toolbar-tab-text: #64748b;
+	--toolbar-tab-text-active: #0f172a;
+	--editor-border: rgba(15, 23, 42, 0.1);
+	--toolbar-border: rgba(15, 23, 42, 0.08);
+	--toolbar-divider: rgba(15, 23, 42, 0.12);
+}
+
+/* Цвета выделения блоков (Block Highlights) */
+.block-hl-blue {
+	background: rgba(56, 189, 248, 0.1);
+	border-left: 3px solid #38bdf8;
+}
+
+.block-hl-emerald {
+	background: rgba(52, 211, 153, 0.1);
+	border-left: 3px solid #34d399;
+}
+
+.block-hl-amber {
+	background: rgba(251, 191, 36, 0.1);
+	border-left: 3px solid #fbbf24;
+}
+
+.block-hl-rose {
+	background: rgba(251, 113, 133, 0.1);
+	border-left: 3px solid #fb7185;
+}
+
+.block-hl-violet {
+	background: rgba(167, 139, 250, 0.1);
+	border-left: 3px solid #a78bfa;
+}
+
+.block-hl-slate {
+	background: rgba(148, 163, 184, 0.12);
+	border-left: 3px solid #94a3b8;
+}
+/* ============================================
+   Настройка «Анимации интерфейса» = выкл
+   ============================================ */
+:root[data-animations='off'] *,
+:root[data-animations='off'] *::before,
+:root[data-animations='off'] *::after {
+	animation-duration: 0.01ms !important;
+	animation-iteration-count: 1 !important;
+	transition-duration: 0.01ms !important;
+	transition-delay: 0ms !important;
+	scroll-behavior: auto !important;
 }
 
 /* ============================================
@@ -269,26 +488,26 @@
 		background-color: rgba(62, 71, 90, 0.8);
 		backdrop-filter: blur(20px);
 		-webkit-backdrop-filter: blur(20px);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		border: 1px solid var(--glass-border);
 	}
 
 	.glass-modal {
 		background-color: rgba(62, 71, 90, 0.8);
 		backdrop-filter: blur(30px);
 		-webkit-backdrop-filter: blur(30px);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		border: 1px solid var(--glass-border);
 		box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.3);
 	}
 
 	.light-source-top {
-		border-top: 1px solid rgba(255, 255, 255, 0.08);
-		border-left: 1px solid rgba(255, 255, 255, 0.08);
-		border-right: 1px solid rgba(255, 255, 255, 0.08);
+		border-top: 1px solid var(--glass-border);
+		border-left: 1px solid var(--glass-border);
+		border-right: 1px solid var(--glass-border);
 	}
 
 	.input-recessed {
 		background-color: var(--color-secondary-container);
-		border: 1px solid rgba(255, 255, 255, 0.08);
+		border: 1px solid var(--glass-border);
 		box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.2);
 	}
 

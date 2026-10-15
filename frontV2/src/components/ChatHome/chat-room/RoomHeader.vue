@@ -1,15 +1,72 @@
+<script setup lang="ts">
+import { ref } from "vue";
+import { useAppStore } from "@/stores/appLayout";
+import { useSettingsStore } from "@/stores/settings";
+const appStore = useAppStore();
+const settingsStore = useSettingsStore();
+interface Props {
+  title?: string;
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  title: "Чат",
+});
+
+// Заглушка для layout (замените на реальный import или inject)
+const layout = {
+  toggleRightInfo: () => {
+    console.log("Toggle right info");
+  },
+};
+
+const searchQuery = ref("");
+const isSearchFocused = ref(false);
+const searchInput = ref<HTMLInputElement | null>(null);
+
+const getAvatarColor = (title?: string): string => {
+  const colors = [
+    "from-blue-500 to-purple-600",
+    "from-green-500 to-teal-600",
+    "from-orange-500 to-red-600",
+    "from-pink-500 to-rose-600",
+    "from-indigo-500 to-blue-600",
+  ];
+  if (!title) return colors[0];
+  return colors[title.charCodeAt(0) % colors.length];
+};
+
+const isExpanded = (): boolean =>
+  isSearchFocused.value || searchQuery.value.length > 0;
+
+const activateSearch = (): void => {
+  searchInput.value?.focus();
+};
+
+const handleSearch = (): void => {
+  console.log("Search query:", searchQuery.value);
+};
+
+const clearSearch = (): void => {
+  searchQuery.value = "";
+  searchInput.value?.focus();
+};
+</script>
+
 <template>
-  <div class="px-4 py-5">
+  <div class="py-5">
     <div class="flex items-center gap-3">
       <div class="flex items-center"></div>
 
       <h3
-        @click="layout.toggleRightInfo"
+        @click="appStore.toggleRightSidebar"
         class="liquid-glass hdr-title relative font-medium text-headline-md tracking-tight py-3 rounded-xl w-full overflow-hidden cursor-pointer flex items-center"
       >
         <div
-          class="w-12 h-12 rounded-full absolute top-0 left-0 border border-white/10 z-25"
-          :class="`bg-gradient-to-br ${getAvatarColor(props.title)}`"
+          class="w-10 h-10 rounded-full absolute top-1 left-1 border border-white/10 z-25"
+          :class="
+            (settingsStore.SIZE_MAP,
+            `bg-gradient-to-br ${getAvatarColor(props.title)}`)
+          "
         >
           <div
             class="flex justify-center items-center h-full font-semibold text-white text-center leading-tight text-2xl"
@@ -84,57 +141,6 @@
     </div>
   </div>
 </template>
-
-<script setup lang="ts">
-import { ref } from "vue";
-
-interface Props {
-  title?: string;
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  title: "Чат",
-});
-
-// Заглушка для layout (замените на реальный import или inject)
-const layout = {
-  toggleRightInfo: () => {
-    console.log("Toggle right info");
-  },
-};
-
-const searchQuery = ref("");
-const isSearchFocused = ref(false);
-const searchInput = ref<HTMLInputElement | null>(null);
-
-const getAvatarColor = (title?: string): string => {
-  const colors = [
-    "from-blue-500 to-purple-600",
-    "from-green-500 to-teal-600",
-    "from-orange-500 to-red-600",
-    "from-pink-500 to-rose-600",
-    "from-indigo-500 to-blue-600",
-  ];
-  if (!title) return colors[0];
-  return colors[title.charCodeAt(0) % colors.length];
-};
-
-const isExpanded = (): boolean =>
-  isSearchFocused.value || searchQuery.value.length > 0;
-
-const activateSearch = (): void => {
-  searchInput.value?.focus();
-};
-
-const handleSearch = (): void => {
-  console.log("Search query:", searchQuery.value);
-};
-
-const clearSearch = (): void => {
-  searchQuery.value = "";
-  searchInput.value?.focus();
-};
-</script>
 
 <style scoped>
 /* Заголовок: тот же фон и рамка, что и у поиска */

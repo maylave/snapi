@@ -1,3 +1,4 @@
+// back/src/db/sqema.ts
 import {
   int,
   sqliteTable,
@@ -33,7 +34,10 @@ export const nodes = sqliteTable("nodes", {
     .primaryKey()
     .$defaultFn(() => crypto.randomUUID()),
 
-  parentId: text("parent_id").references((): AnySQLiteColumn => nodes.id),
+  // Добавлено каскадное удаление для вложенных папок/чатов
+  parentId: text("parent_id").references((): AnySQLiteColumn => nodes.id, {
+    onDelete: "cascade",
+  }),
 
   type: text("type", { enum: ["folder", "chat"] }).notNull(),
   name: text("name").notNull(),
@@ -47,10 +51,10 @@ export const messages = sqliteTable(
     mid: integer("mid").notNull(),
     deviceId: text("device_id").notNull(),
 
-    // Ссылка на чат. Без каскадного удаления
+    // Добавлено каскадное удаление: при удалении узла/чата сообщения стираются автоматически
     nodeId: text("node_id")
       .notNull()
-      .references(() => nodes.id),
+      .references(() => nodes.id, { onDelete: "cascade" }),
 
     content: text("content", { mode: "json" }),
   },

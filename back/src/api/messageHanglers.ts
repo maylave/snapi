@@ -1,28 +1,33 @@
+// src/api/messageHandlers.ts
 import { appServer } from "./AppServer.js";
 import { MessageController } from "../controllers/MessageController.js";
 
 export function registerMessageHandlers(messageController: MessageController) {
-  // Отправка собранного JSON-сообщения (текст + файлы)
+  // История чата порциями (метод в контроллере был, но не был доступен из UI)
+  appServer.register("message:load", async (data) => {
+    const { chatId, limit = 20, offset = 0 } = data;
+    return await messageController.loadMessagesChunk(chatId, limit, offset);
+  });
+
   appServer.register("message:send", async (data) => {
     const { chatId, content } = data;
+    // sendMessage делает content.createdAt = ..., поэтому нужен именно объект
+    if (!content || typeof content !== "object") {
+      throw new Error(
+        "content должен быть объектом, например { blocks: [...] }",
+      );
+    }
     return await messageController.sendMessage(chatId, content);
   });
 
-  // Отправка бинарного файла по сети (вызывается фронтендом до message:send)
-  appServer.register("file:broadcast", async (data) => {
-    const { filePath, fileName } = data;
-    return await messageController.broadcastFileToPeers(filePath, fileName);
-  });
   appServer.register("message:edit", async (data) => {
     const { messageId, newContent } = data;
     return await messageController.editMessage(messageId, newContent);
   });
+
   appServer.register("message:delete", async (data) => {
-    const { messageId, chatId } = data; // Достаем и chatId тоже
-    return await messageController.deleteMessage(messageId, chatId);
-  });
-  appServer.register("file:download", async (data) => {
-    const { filePath } = data;
-    return await messageController.getFileForDownload(filePath);
+    const { messageId, chatId } = data;
+    await messageController.deleteMessage(messageId, chatId);
+    return { success: true };
   });
 }

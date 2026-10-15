@@ -4,29 +4,21 @@ import { and, eq, max } from "drizzle-orm";
 
 function mapMessageV2(row: any) {
   if (!row) return null;
+
+  // Распаковываем content, если SQLite вернул его в виде строки
+  const content =
+    typeof row.content === "string" ? JSON.parse(row.content) : row.content;
+
   return {
     id: `${row.deviceId}-${row.mid}`,
     chatId: row.nodeId,
     senderId: row.deviceId,
     content: row.content,
+    createdAt: content?.createdAt || Date.now(),
   };
 }
 
-// Превращает сырую строку БД в плоский объект
-function mapMessage(row: any) {
-  if (!row) return null;
-  return {
-    id: `${row.deviceId}-${row.mid}`,
-    chatId: row.nodeId,
-    senderId: row.deviceId,
-    type: row.content?.type || "text",
-    text: row.content?.text || "",
-    metadata: row.content?.metadata || null,
-    createdAt: row.content?.createdAt || Date.now(),
-  };
-}
-
-// Умный парсер, который ищет только ПОСЛЕДНИЙ дефис
+// Умный парсер, который ищет только последний дефис
 function parseMessageId(fullId: string) {
   const idStr = String(fullId);
   const lastDashIndex = idStr.lastIndexOf("-");
@@ -58,6 +50,7 @@ export class MessageDbService {
         content: data.content,
       })
       .returning();
+
     if (!newMessage) throw new Error("Не удалось создать сообщение");
     return mapMessageV2(newMessage);
   }
@@ -69,6 +62,7 @@ export class MessageDbService {
       .delete(messages)
       .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
   }
+
   async updateMessage(messageId: string, newContent: any) {
     const { deviceId, midNum } = parseMessageId(messageId);
 
@@ -79,9 +73,10 @@ export class MessageDbService {
 
     if (!currentMsgRow) throw new Error("Сообщение не найдено");
 
-    // Для сохранения статусов (например, 'read'), объединяем старый контент с новым
     const updatedContent = {
-      ...(currentMsgRow.content as object),
+      ...(typeof currentMsgRow.content === "string"
+        ? JSON.parse(currentMsgRow.content)
+        : (currentMsgRow.content as object)),
       ...newContent,
     };
 
@@ -93,7 +88,7 @@ export class MessageDbService {
 
     if (!updatedMessage) throw new Error("Ошибка обновления сообщения");
 
-    return mapMessage(updatedMessage);
+    return mapMessageV2(updatedMessage);
   }
 
   async getMessagesByChatId(chatId: string, limit: number, offset: number) {
@@ -104,7 +99,8 @@ export class MessageDbService {
       .limit(limit)
       .offset(offset);
 
-    return msgs.map(mapMessage);
+    // Возвращаем данные через mapMessageV2, сохраняя поле content с блоками
+    return msgs.map(mapMessageV2);
   }
 
   async getMessageById(messageId: string) {
@@ -115,10 +111,9 @@ export class MessageDbService {
       .from(messages)
       .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
 
-    return mapMessage(msg);
+    return mapMessageV2(msg);
   }
 
-  // Берет контент из пришедшего по сети объекта
   async saveRawMessage(messageObj: any) {
     const { deviceId, midNum } = parseMessageId(messageObj.id);
 
@@ -142,10 +137,16 @@ export class MessageDbService {
         .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
 
       if (currentMsgRow) {
+        const currentContent =
+          typeof currentMsgRow.content === "string"
+            ? JSON.parse(currentMsgRow.content)
+            : (currentMsgRow.content as object);
+
         const updatedContent = {
-          ...(currentMsgRow.content as object),
+          ...currentContent,
           status: "read",
         };
+
         await db
           .update(messages)
           .set({ content: updatedContent })

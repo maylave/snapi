@@ -29,4 +29,5 @@ export interface AppNode {
   label: string;
   type: TypeNode;
   metaDate: NodeMetadata;
+  parentId?: string | null;
 }
