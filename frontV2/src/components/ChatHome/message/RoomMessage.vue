@@ -9,6 +9,17 @@ const props = defineProps<{
   message: Message;
 }>();
 
+// Исправлено: emite -> emit, а также точный тип сообщения Message вместо any
+const emit = defineEmits<{
+  (e: "contextmenu", event: MouseEvent, message: Message): void;
+}>();
+
+// Функция для обработки клика правой кнопкой мыши
+function onContextMenu(event: MouseEvent) {
+  // .prevent в шаблоне отменяет стандартное системное меню браузера
+  emit("contextmenu", event, props.message);
+}
+
 type Block = Message["content"][number];
 
 const settings = useChatSettingsStore();
@@ -39,7 +50,8 @@ const highlightMap: Record<BlockHighlight, string> = {
 
 <template>
   <article
-    class="flex w-fit max-w-(--msg-max-width) flex-col overflow-hidden rounded-(--msg-radius-base) text-(length:--msg-font-size) leading-(--msg-line-height) [border:var(--msg-border)] [box-shadow:var(--msg-shadow)] backdrop-blur-(--msg-blur)"
+    @contextmenu.prevent="onContextMenu"
+    class="flex w-fit max-w-(--msg-max-width) flex-col overflow-hidden rounded-(--msg-radius-base) text-(length:--msg-font-size) leading-(--msg-line-height) [border:var(--msg-border)] [box-shadow:var(--msg-shadow)] backdrop-blur-(--msg-blur) cursor-pointer"
     :class="[
       side === 'right'
         ? 'self-end rounded-br-(--msg-radius-corner)'

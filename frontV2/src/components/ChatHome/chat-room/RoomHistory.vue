@@ -5,15 +5,34 @@ import { storeToRefs } from "pinia";
 import RoomMessage from "../message/RoomMessage.vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
-
+import { useContextMenuStore } from "@/stores/contexMenu";
+import type { Message } from "@/types/message";
+import { getMessageMenuItems } from "@/config/contextMenu/messageContext.ts";
 const messagesStore = useMessagesStore();
 const nodeStore = useNodeStore();
-const { messages } = storeToRefs(messagesStore);
+const contextMenu = useContextMenuStore(); // 2. Инициализируем стор
 
-// Состояние загрузки для скелетона
+const { messages } = storeToRefs(messagesStore);
 const isLoading = ref(true);
 
-// При смене активного чата в сайдбаре — подгружаем историю для него
+// 3. Обработчик вызова меню по правому клику на сообщение
+function handleContextMenu(event: MouseEvent, message: Message) {
+  // Определяем пункты меню для конкретного сообщения
+  const handlers = {
+    onReply: (msg: Message) => {
+      console.log("Ответить на:", msg.id);
+    },
+    onEdit: (msg: Message) => {
+      console.log("Редактировать:", msg.id);
+    },
+    onDelete: (msg: Message) => {
+      console.log("Удалить:", msg.id);
+    },
+  };
+  const items = getMessageMenuItems(message, handlers, "full");
+  contextMenu.open(event, items, "full");
+}
+
 watch(
   () => nodeStore.activeChatId,
   async (newChatId) => {
@@ -29,7 +48,6 @@ watch(
   { immediate: true },
 );
 
-// Фильтруем сообщения строго для текущего активного чата
 const currentMessages = computed(() => {
   return messages.value.filter(
     (message) => message.chatId === nodeStore.activeChatId,
@@ -38,33 +56,19 @@ const currentMessages = computed(() => {
 </script>
 
 <template>
-  <div class="flex flex-col justify-end min-h-full gap-3">
-    <!-- Скелетная анимация загрузки (имитация переписки) -->
+  <!-- При клике в пустоту закрываем меню (если открыто) -->
+  <div
+    class="flex flex-col justify-end min-h-full gap-3 relative"
+    @click="contextMenu.close"
+  >
+    <!-- Скелетная анимация загрузки -->
     <template v-if="isLoading">
       <div class="flex flex-col gap-4 w-full animate-pulse mb-2">
-        <!-- Чужое сообщение (слева) -->
         <div
           class="self-start w-2/3 max-w-sm rounded-2xl rounded-bl-sm bg-white/10 h-16"
         ></div>
-
-        <!-- Чужое сообщение короткое -->
-        <div
-          class="self-start w-1/3 max-w-sm rounded-2xl rounded-bl-sm bg-white/10 h-10 mt-1"
-        ></div>
-
-        <!-- Свое сообщение (справа) -->
         <div
           class="self-end w-1/2 max-w-sm rounded-2xl rounded-br-sm bg-sky-500/20 h-12 mt-4"
-        ></div>
-
-        <!-- Чужое сообщение -->
-        <div
-          class="self-start w-3/4 max-w-sm rounded-2xl rounded-bl-sm bg-white/10 h-20 mt-4"
-        ></div>
-
-        <!-- Свое сообщение (справа) -->
-        <div
-          class="self-end w-2/3 max-w-sm rounded-2xl rounded-br-sm bg-sky-500/20 h-16 mt-4"
         ></div>
       </div>
     </template>
@@ -75,7 +79,26 @@ const currentMessages = computed(() => {
         v-for="message in currentMessages"
         :key="message.id"
         :message="message"
+        @contextmenu="handleContextMenu"
       />
     </template>
+
+    <!-- 4. Рендерим само контекстное меню, когда оно открыто -->
+    <div
+      v-if="contextMenu.isOpen"
+      class="fixed z-50 bg-gray-900 border border-gray-700 rounded-lg shadow-xl py-1.5 w-48 text-white select-none"
+      :style="contextMenu.style"
+      @click.stop
+    >
+      <div
+        v-for="(item, index) in contextMenu.menuItems"
+        :key="index"
+        class="px-4 py-2 text-sm hover:bg-gray-800 cursor-pointer transition-colors"
+        :class="{ 'opacity-50 cursor-not-allowed': item.disabled }"
+        @click="contextMenu.runItem(item)"
+      >
+        {{ item.label }}
+      </div>
+    </div>
   </div>
 </template>

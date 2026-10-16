@@ -5,12 +5,6 @@ export interface AttachmentMenuHandlers {
   onPickFile: () => void;
 }
 
-/**
- * Генерирует пункты меню для вложений.
- * @param handlers - Объект с обработчиками действий
- * @param variant - Режим отображения ('compact' | 'full').
- *                  Если 'compact', пункты будут помечены для компактного вида.
- */
 export function getAttachmentMenuItems(
   handlers: AttachmentMenuHandlers,
   variant?: MenuVariant,
