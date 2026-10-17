@@ -13,8 +13,21 @@ import type { AppNode } from "@/types/chat";
 import FolderRow from "./FolderRow.vue";
 import ChatRow from "./ChatRow.vue";
 
+export interface NodeContextMenuPayload {
+  x: number;
+  y: number;
+  node: AppNode;
+  type: AppNode["type"];
+  isCollapsed: boolean;
+  isActive: boolean;
+}
+
 const props = defineProps<{
   node: AppNode;
+}>();
+
+const emit = defineEmits<{
+  (e: "contextmenu", payload: NodeContextMenuPayload): void;
 }>();
 
 const nodeStore = useNodeStore();
@@ -55,6 +68,20 @@ const confirmCreate = async () => {
     label: labelToCreate,
     type: typeToCreate,
     parentId: props.node.id,
+  });
+};
+
+// Правый клик: отдаём наверх координаты и состояние узла
+const onContextMenu = (e: MouseEvent) => {
+  // .stop на шаблоне уже не даёт событию уйти к родительскому NodeItem,
+  // поэтому каждый узел эмитит событие только за себя
+  emit("contextmenu", {
+    x: e.clientX,
+    y: e.clientY,
+    node: props.node,
+    type: props.node.type,
+    isCollapsed: isCollapsed.value,
+    isActive: isActiveChat.value,
   });
 };
 
@@ -115,6 +142,7 @@ const onDrop = async (e: DragEvent) => {
     @dragover.prevent="onDragOver"
     @dragleave="onDragLeave"
     @drop="onDrop"
+    @contextmenu.prevent.stop="onContextMenu"
   >
     <!-- Папка -->
     <FolderRow
@@ -213,7 +241,12 @@ const onDrop = async (e: DragEvent) => {
 
         <!-- Список вложенных элементов -->
         <TransitionGroup name="tree-list" tag="div" class="space-y-0.5">
-          <NodeItem v-for="child in children" :key="child.id" :node="child" />
+          <NodeItem
+            v-for="child in children"
+            :key="child.id"
+            :node="child"
+            @contextmenu="emit('contextmenu', $event)"
+          />
         </TransitionGroup>
       </div>
     </Transition>

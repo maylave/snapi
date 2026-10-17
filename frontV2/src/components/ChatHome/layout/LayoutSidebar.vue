@@ -37,8 +37,8 @@ const searchQuery = ref("");
         </button>
       </div>
 
-      <!-- Список чатов -->
-      <div class="flex-1 overflow-hidden">
+      <!-- Список чатов: flex-колонка, чтобы ChatList занял всю высоту -->
+      <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
         <ChatList />
       </div>
       
@@ -52,7 +52,7 @@ const searchQuery = ref("");
   width: var(--sidebar-width, 280px);
   background-color: var(--sidebar-bg, #122131);
   border-right: 1px solid var(--color-outline-variant, #2e3033);
-  height: 100vh;
+
   display: flex;
   flex-direction: column;
 }
