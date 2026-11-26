@@ -1,3 +1,4 @@
+import { restoreCatalog } from './services/plugins/catalog';
 import "./assets/main.css";
 import "./assets/globals.css";
 import { createApp } from "vue";
@@ -18,6 +19,7 @@ activateCalculatorPlugin();
 
 const pinia = createPinia();
 app.use(pinia);
+restoreCatalog();
 activateCTestPlugin();
 // 1. Инициализируем тему
 const theme = useThemeStore();

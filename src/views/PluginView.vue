@@ -1,28 +1,25 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
 import { useRouter } from 'vue-router'
 // import { storeToRefs } from 'pinia' // Закомментировано
-import { Puzzle, Loader2, Sparkles, AlertCircle } from 'lucide-vue-next'
+import { Puzzle, AlertCircle } from 'lucide-vue-next'
 
 import PluginHeader from '@/components/plugins/PluginHeader.vue'
 import PluginCard from '@/components/plugins/PluginCard.vue'
 import PluginSettingsSidebar from '@/components/plugins/PluginSettingsSidebar.vue'
-import PluginUploadModal from '@/components/plugins/PluginUploadModal.vue'
+import { catalog, importPackage, setPluginState } from '@/services/plugins/catalog'
 
 const router = useRouter()
 
-// Локальные состояния-заглушки вместо стора
-const serverPlugins = ref<any[]>([])
-const installedPlugins = ref<any[]>([])
-const isLoading = ref(false)
+const serverPlugins = computed(() => catalog.value.map(plugin => ({ ...plugin, categoryId: 'utils' })))
+const installedPlugins = computed(() => serverPlugins.value.filter(plugin => plugin.state !== 'available'))
+const fileInput = ref<HTMLInputElement | null>(null)
 const error = ref<string | null>(null)
 
 const searchQuery = ref('')
 const activeCategory = ref('all')
 const activeTab = ref<'market' | 'installed'>('market')
 const selectedPlugin = ref<any>(null)
-const isUploadModalOpen = ref(false)
-const installingId = ref<string | null>(null)
 
 const categories = [
   { id: 'all', label: 'Все плагины' },
@@ -31,10 +28,6 @@ const categories = [
   { id: 'utils', label: 'Утилиты' },
   { id: 'sync', label: 'Синхронизация' }
 ]
-
-onMounted(() => {
-  // pluginStore.init()
-})
 
 // Список плагинов в зависимости от выбранной вкладки (Серверный каталог или Установленные)
 const currentList = computed(() => {
@@ -56,57 +49,44 @@ const filteredPlugins = computed(() => {
   })
 })
 
-// --- Заглушки методов вместо pluginStore ---
-
-const fetchPlugins = () => {
-  // Логика повторной загрузки (pluginStore.fetchPlugins)
-  isLoading.value = true
-  setTimeout(() => isLoading.value = false, 1000)
+function isInstalled(id: string) {
+  return installedPlugins.value.some(plugin => plugin.id === id)
 }
 
-const isInstalled = (pluginId: string) => {
-  // return pluginStore.isInstalled(pluginId)
-  return installedPlugins.value.some(p => p.id === pluginId)
+function isPluginActive(id: string) {
+  return installedPlugins.value.some(plugin => plugin.id === id && plugin.state === 'active')
 }
 
-const isPluginActive = (pluginId: string) => {
-  // return pluginStore.isPluginActive(pluginId)
-  const plugin = installedPlugins.value.find(p => p.id === pluginId)
-  return plugin ? plugin.isActive : false
-}
-
-const handleInstall = async (plugin: any) => {
-  installingId.value = plugin.id
+async function loadFile(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
   try {
-    // await pluginStore.installPlugin(plugin)
-    // Эмуляция установки
-    await new Promise(res => setTimeout(res, 500))
-    installedPlugins.value.push({ ...plugin, isActive: false })
+    if (file.size > 256 * 1024) throw new Error('Максимальный размер пакета 256 КБ')
+    importPackage(JSON.parse(await file.text()))
+    activeTab.value = 'market'
+    searchQuery.value = ''
+    activeCategory.value = 'all'
+    error.value = null
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : 'Не удалось загрузить файл'
   } finally {
-    installingId.value = null
+    input.value = ''
   }
 }
 
-const handleUninstall = async (pluginId: string) => {
-  // await pluginStore.uninstallPlugin(pluginId)
-  installedPlugins.value = installedPlugins.value.filter(p => p.id !== pluginId)
-  
-  if (selectedPlugin.value?.id === pluginId) {
-    selectedPlugin.value = null
+function changeState(id: string, state: 'available' | 'active' | 'disabled') {
+  try {
+    setPluginState(id, state)
+    error.value = null
+    if (state === 'available') selectedPlugin.value = null
+  } catch {
+    error.value = 'Не удалось сохранить состояние плагина'
   }
 }
 
-const handleToggle = async (pluginId: string, value: boolean) => {
-  // await pluginStore.togglePlugin(pluginId, value)
-  const p = installedPlugins.value.find(p => p.id === pluginId)
-  if (p) {
-    p.isActive = value
-  }
-
-  // Обновляем выбранный в сайдбаре плагин
-  if (selectedPlugin.value?.id === pluginId) {
-    selectedPlugin.value.isActive = value
-  }
+function handleToggle(id: string, enabled: boolean) {
+  changeState(id, enabled ? 'active' : 'disabled')
 }
 </script>
 
@@ -127,7 +107,7 @@ const handleToggle = async (pluginId: string, value: boolean) => {
         :installed-count="installedPlugins.length"
         :server-count="serverPlugins.length"
         @go-home="router.push('/home')"
-        @open-upload="isUploadModalOpen = true"
+        @open-upload="fileInput?.click()"
       />
 
       <!-- Ошибка загрузки -->
@@ -135,36 +115,29 @@ const handleToggle = async (pluginId: string, value: boolean) => {
         <AlertCircle class="w-4 h-4 shrink-0" />
         <span>{{ error }}</span>
         <button 
-          @click="fetchPlugins" 
+          @click="error = null" 
           class="ml-auto underline font-medium hover:text-white cursor-pointer"
         >
-          Повторить
+          Закрыть
         </button>
       </div>
 
-      <!-- Загрузка -->
-      <div v-if="isLoading" class="flex flex-col items-center justify-center py-24 text-center">
-        <Loader2 class="w-8 h-8 text-sky-400 animate-spin mb-3" />
-        <p class="text-xs text-slate-400">Синхронизация каталога плагинов с сервером...</p>
-      </div>
-
-      <!-- Пустое состояние -->
-      <div v-else-if="filteredPlugins.length === 0" class="flex flex-col items-center justify-center py-24 text-center">
+      <div v-if="filteredPlugins.length === 0" class="flex flex-col items-center justify-center py-24 text-center">
         <Puzzle class="w-12 h-12 text-slate-600 mb-3" />
         <h3 class="text-base font-semibold text-white mb-1">
           {{ activeTab === 'installed' ? 'Нет установленных плагинов' : 'Плагины не найдены' }}
         </h3>
         <p class="text-xs text-slate-400 max-w-sm mb-4">
           {{ activeTab === 'installed' 
-            ? 'Перейдите во вкладку «Каталог на сервере», чтобы скачать темы и расширения на этот компьютер.' 
-            : 'Попробуйте изменить поисковый запрос или опубликуйте свой сторонний плагин.' }}
+            ? 'Перейдите во вкладку «Каталог», чтобы скачать темы и расширения на этот компьютер.' 
+            : 'Попробуйте изменить поисковый запрос или загрузите JSON-файл плагина.' }}
         </p>
         <button
           v-if="activeTab === 'installed'"
           @click="activeTab = 'market'"
           class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-medium transition-colors cursor-pointer"
         >
-          Перейти в каталог на сервере
+          Перейти в каталог
         </button>
       </div>
 
@@ -182,10 +155,9 @@ const handleToggle = async (pluginId: string, value: boolean) => {
           :plugin="plugin"
           :is-installed="isInstalled(plugin.id)"
           :is-active="isPluginActive(plugin.id)"
-          :is-installing="installingId === plugin.id"
           @open-settings="selectedPlugin = $event"
-          @install="handleInstall($event)"
-          @uninstall="handleUninstall($event)"
+          @install="changeState($event.id, 'active')"
+          @uninstall="changeState($event, 'available')"
           @toggle="handleToggle(plugin.id, $event)" 
         />
       </TransitionGroup>
@@ -199,12 +171,7 @@ const handleToggle = async (pluginId: string, value: boolean) => {
       @toggle="selectedPlugin ? handleToggle(selectedPlugin.id, $event) : null"
     />
 
-    <!-- Модальное окно загрузки стороннего плагина -->
-    <PluginUploadModal 
-      v-if="isUploadModalOpen"
-      @close="isUploadModalOpen = false"
-      @published="activeTab = 'market'"
-    />
+    <input ref="fileInput" hidden type="file" accept=".json,application/json" @change="loadFile" />
   </div>
 </template>
 
