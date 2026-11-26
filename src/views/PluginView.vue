@@ -128,7 +128,7 @@ function handleToggle(id: string, enabled: boolean) {
         <h3 class="text-base font-semibold text-white mb-1">
           {{ activeTab === 'installed' ? 'Нет установленных плагинов' : 'Плагины не найдены' }}
         </h3>
-        <p class="text-xs text-slate-400 max-w-sm mb-4">
+        <p class="text-xs text-slate-400 w-full mb-4">
           {{ activeTab === 'installed' 
             ? 'Перейдите во вкладку «Каталог», чтобы скачать темы и расширения на этот компьютер.' 
             : 'Попробуйте изменить поисковый запрос или загрузите файл плагина.' }}
