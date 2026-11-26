@@ -7,6 +7,7 @@ import { Puzzle, AlertCircle } from 'lucide-vue-next'
 import PluginHeader from '@/components/plugins/PluginHeader.vue'
 import PluginCard from '@/components/plugins/PluginCard.vue'
 import PluginSettingsSidebar from '@/components/plugins/PluginSettingsSidebar.vue'
+import { readPackage } from '@/services/plugins/scriptPackage'
 import { catalog, importPackage, setPluginState } from '@/services/plugins/catalog'
 
 const router = useRouter()
@@ -63,7 +64,7 @@ async function loadFile(event: Event) {
   if (!file) return
   try {
     if (file.size > 256 * 1024) throw new Error('Максимальный размер пакета 256 КБ')
-    importPackage(JSON.parse(await file.text()))
+    importPackage(await readPackage(file))
     activeTab.value = 'market'
     searchQuery.value = ''
     activeCategory.value = 'all'
@@ -130,7 +131,7 @@ function handleToggle(id: string, enabled: boolean) {
         <p class="text-xs text-slate-400 max-w-sm mb-4">
           {{ activeTab === 'installed' 
             ? 'Перейдите во вкладку «Каталог», чтобы скачать темы и расширения на этот компьютер.' 
-            : 'Попробуйте изменить поисковый запрос или загрузите JSON-файл плагина.' }}
+            : 'Попробуйте изменить поисковый запрос или загрузите файл плагина.' }}
         </p>
         <button
           v-if="activeTab === 'installed'"
@@ -171,7 +172,7 @@ function handleToggle(id: string, enabled: boolean) {
       @toggle="selectedPlugin ? handleToggle(selectedPlugin.id, $event) : null"
     />
 
-    <input ref="fileInput" hidden type="file" accept=".json,application/json" @change="loadFile" />
+    <input ref="fileInput" hidden type="file" accept=".json,.js,.mjs,.ts" @change="loadFile" />
   </div>
 </template>
 

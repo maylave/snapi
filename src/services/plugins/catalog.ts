@@ -1,8 +1,10 @@
+import { runScript } from './scriptPackage'
 import { ref } from 'vue'
 import { coreApi } from './api'
 
 export interface PluginPackage {
-  apiVersion: 1
+  apiVersion: 1 | 2
+  code?: string
   id: string
   name: string
   version: string
@@ -22,7 +24,7 @@ export const catalog = ref<Entry[]>([])
 export function parsePackage(value: unknown): PluginPackage {
   if (!value || typeof value !== 'object') throw new Error('Ожидается JSON-объект')
   const data = value as Partial<PluginPackage>
-  if (data.apiVersion !== 1) throw new Error('Поддерживается apiVersion 1')
+  if (data.apiVersion !== 1 && data.apiVersion !== 2) throw new Error('Поддерживаются apiVersion 1 и 2')
   if (typeof data.id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,63}$/.test(data.id)) {
     throw new Error('Для id используйте строчные латинские буквы, цифры и дефис')
   }
@@ -30,14 +32,15 @@ export function parsePackage(value: unknown): PluginPackage {
     throw new Error('Укажите название и версию')
   }
   const command = data.shortcut
-  if (typeof command?.key !== 'string' || !/^[a-z]$/i.test(command.key) || typeof command.text !== 'string' || !command.text.trim()) {
+  if (typeof command?.key !== 'string' || !/^[a-z]$/i.test(command.key) || (data.apiVersion === 1 && (typeof command.text !== 'string' || !command.text.trim()))) {
     throw new Error('В shortcut укажите букву key и текст text для вставки')
   }
+  if (data.apiVersion === 2 && (typeof data.code !== 'string' || !data.code.trim())) throw new Error('Отсутствует модуль плагина')
   return {
-    apiVersion: 1, id: data.id, name: data.name.trim(), version: data.version,
+    apiVersion: data.apiVersion, code: data.apiVersion === 2 ? data.code : undefined, id: data.id, name: data.name.trim(), version: data.version,
     author: typeof data.author === 'string' ? data.author : '',
     desc: typeof data.desc === 'string' ? data.desc : '',
-    shortcut: { key: command.key.toLowerCase(), text: command.text }
+    shortcut: { key: command.key.toLowerCase(), text: command.text ?? '' }
   }
 }
 
@@ -48,7 +51,14 @@ function applyCatalog(entries: Entry[]) {
     if (plugin.state !== 'active') continue
     coreApi.hotkeys.register({
       action: 'package.' + plugin.id, label: plugin.name, key: plugin.shortcut.key, alt: true,
-      callback: () => coreApi.input.insertText(plugin.shortcut.text)
+      callback: async () => {
+        try {
+          const text = plugin.code ? await runScript(plugin.code) : plugin.shortcut.text
+          if (catalog.value.includes(plugin) && plugin.state === 'active') coreApi.input.insertText(text)
+        } catch (error) {
+          console.error(plugin.name, error)
+        }
+      }
     })
   }
 }
