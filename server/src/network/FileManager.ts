@@ -1,61 +1,107 @@
-import * as fs from 'fs'
-import * as path from 'path'
-import { WebSocket } from 'ws'
+// FileManager.ts
+import * as fs from "fs";
+import * as path from "path";
+import { WebSocket } from "ws";
+import { getDeviceTransferConfig } from "../api/deviceHandlers.js";
 
 export interface FileMeta {
-	filePath: string
-	fileName: string
+  filePath: string;
+  fileName: string;
+  fileSize?: number;
 }
 
-const incomingFiles = new Map<WebSocket, FileMeta>()
+const incomingFiles = new Map<WebSocket, FileMeta>();
+
+export function isFileSizeAllowed(fileSizeBytes: number): {
+  allowed: boolean;
+  maxBytes: number;
+} {
+  const cfg = getDeviceTransferConfig();
+  if (!cfg.fileLimitEnabled) {
+    return { allowed: true, maxBytes: Infinity };
+  }
+  const maxBytes = cfg.maxFileSizeMb * 1024 * 1024;
+  return {
+    allowed: fileSizeBytes <= maxBytes,
+    maxBytes,
+  };
+}
 
 export class FileManager {
-	static expectFile(ws: WebSocket, meta: FileMeta) {
-		incomingFiles.set(ws, meta)
-		console.log(`[FileManager] Ожидаем прием файла: ${meta.fileName}`)
-	}
+  static expectFile(ws: WebSocket, meta: FileMeta): boolean {
+    const size = Number(meta.fileSize ?? 0);
+    const check = isFileSizeAllowed(size);
 
-	// Изменение: теперь метод возвращает метаданные сохраненного файла
-	static receiveBinary(ws: WebSocket, data: Buffer): FileMeta | null {
-		const meta = incomingFiles.get(ws)
-		if (!meta) {
-			console.warn('[FileManager] Получен бинарник, но метаданные не ожидались')
-			return null
-		}
+    if (!check.allowed) {
+      console.warn(
+        `[FileManager] Приём файла ${meta.fileName} (${size} Б) отклонён: лимит ${check.maxBytes} Б`,
+      );
+      return false;
+    }
 
-		// Сохраняем в папку uploads
-		const fullPath = path.resolve(process.cwd(), 'uploads', meta.filePath)
-		fs.mkdirSync(path.dirname(fullPath), { recursive: true })
+    incomingFiles.set(ws, meta);
+    console.log(`[FileManager] Ожидаем прием файла: ${meta.fileName}`);
+    return true;
+  }
 
-		// ВАЖНО: fs.writeFileSync читает файл целиком в оперативную память.
-		// Для картинок и документов это супер, но фильмы на 2 ГБ так передавать не стоит.
-		fs.writeFileSync(fullPath, data)
+  static receiveBinary(ws: WebSocket, data: Buffer): FileMeta | null {
+    const meta = incomingFiles.get(ws);
+    if (!meta) {
+      console.warn(
+        "[FileManager] Получен бинарник, но метаданные не ожидались",
+      );
+      return null;
+    }
 
-		incomingFiles.delete(ws)
-		console.log(`[FileManager] Файл ${meta.fileName} успешно сохранен!`)
+    const check = isFileSizeAllowed(data.byteLength);
+    incomingFiles.delete(ws);
 
-		return meta // Возвращаем инфу, чтобы записать в БД
-	}
+    if (!check.allowed) {
+      console.warn(
+        `[FileManager] Бинарник ${meta.fileName} (${data.byteLength} Б) отклонён: лимит ${check.maxBytes} Б`,
+      );
+      return null;
+    }
 
-	static broadcastFile(
-		localPath: string,
-		targetRelativePath: string,
-		fileName: string,
-		activePeers: Set<WebSocket>
-	) {
-		const fileBuffer = fs.readFileSync(localPath)
+    const fullPath = path.resolve(process.cwd(), "uploads", meta.filePath);
+    fs.mkdirSync(path.dirname(fullPath), { recursive: true });
+    fs.writeFileSync(fullPath, data);
 
-		// Изменил action на type для совместимости с нашим NetworkManager
-		const metaPacket = JSON.stringify({
-			type: 'FILE_INCOMING',
-			meta: { filePath: targetRelativePath, fileName }
-		})
+    console.log(`[FileManager] Файл ${meta.fileName} успешно сохранен!`);
+    return meta;
+  }
 
-		activePeers.forEach(peer => {
-			if (peer.readyState === 1) {
-				peer.send(metaPacket) // Сначала предупреждаем
-				peer.send(fileBuffer) // Затем шлем байты
-			}
-		})
-	}
+  static broadcastFile(
+    localPath: string,
+    targetRelativePath: string,
+    fileName: string,
+    activePeers: Set<WebSocket>,
+  ) {
+    const stats = fs.statSync(localPath);
+    const check = isFileSizeAllowed(stats.size);
+
+    if (!check.allowed) {
+      console.warn(
+        `[FileManager] Передача файла ${fileName} (${stats.size} Б) отменена: лимит ${check.maxBytes} Б`,
+      );
+      return;
+    }
+
+    const fileBuffer = fs.readFileSync(localPath);
+    const metaPacket = JSON.stringify({
+      type: "FILE_INCOMING",
+      meta: {
+        filePath: targetRelativePath,
+        fileName,
+        fileSize: stats.size,
+      },
+    });
+
+    activePeers.forEach((peer) => {
+      if (peer.readyState === 1) {
+        peer.send(metaPacket);
+        peer.send(fileBuffer);
+      }
+    });
+  }
 }

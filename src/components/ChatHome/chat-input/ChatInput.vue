@@ -18,10 +18,12 @@ import AttachmentPicker from "@/components/ui/AttachmentPicker.vue";
 import SuggestionsMenu from "./SuggestionsMenu.vue";
 import { useChatInput } from "@/composables/useChatInput";
 import { useMessagesStore } from "@/stores/messages";
+import { useInputStore } from "@/stores/input";
 import type { ChatAttachment } from "@/config/chatInput";
 import { useModalStore } from "@/stores/appModal";
+import { pluginRegistry } from "@/services/plugins/ComponentRegistry";
 
-// Компактные панели над инпутом (в едином стиле с инпутом)
+// Нативные панели
 import CodePanel from "./panels/CodePanel.vue";
 import ColorPanel from "./panels/ColorPanel.vue";
 import ChecklistPanel from "./panels/ChecklistPanel.vue";
@@ -29,19 +31,15 @@ import LinkPanel from "./panels/LinkPanel.vue";
 import CameraPanel from "./panels/CameraPanel.vue";
 import VoicePanel from "./panels/VoicePanel.vue";
 
-const props = defineProps<{
-  modelValue: string;
-  placeholder?: string;
-}>();
-
-const modal = useModalStore();
+const props = defineProps<{ placeholder?: string }>(); // modelValue убран
 const emit = defineEmits<{
-  "update:modelValue": [value: string];
   send: [payload: { text: string; attachments: ChatAttachment[] }];
   "upload-files": [files: File[]];
 }>();
 
+const modal = useModalStore();
 const messagesStore = useMessagesStore();
+const inputStore = useInputStore();
 
 const {
   textareaRef,
@@ -68,7 +66,6 @@ const {
   convertInlineColorToChip,
   openInlineColorInPanel,
   cancelEditing,
-  // Подсказки
   showSuggestions,
   suggestions,
   selectedSuggestionIndex,
@@ -76,7 +73,6 @@ const {
   applySuggestion,
   handleKeydown,
   updateSuggestions,
-  // Вложения
   attachments,
   isDraggingOver,
   isMenuOpen,
@@ -99,35 +95,141 @@ const {
   handleConfirmCameraPhoto,
   handleConfirmVoiceRecording,
 } = useChatInput({
-  modelValue: () => props.modelValue,
-  onUpdateModelValue: (val) => emit("update:modelValue", val),
+  // 🌟 Убрали modelValue, так как теперь он в Pinia
   onSend: (payload) => emit("send", payload),
   onUploadFiles: (files) => emit("upload-files", files),
 });
 
-const editingMessagePreview = computed(() => {
-  const msg = messagesStore.editingMessage;
+const handleConfirmPlugin = (panelId: string, payload: any) => {
+  const pluginDef = pluginRegistry.get("input-panels", panelId);
+  const customFormatter = pluginDef?.options?.formatAttachment;
+
+  const baseAttachment: ChatAttachment = customFormatter
+    ? {
+        id: editingAttachmentId.value || Date.now().toString(),
+        ...customFormatter(payload),
+      }
+    : {
+        id: editingAttachmentId.value || Date.now().toString(),
+        kind: panelId,
+        title: payload?.title || pluginDef?.options?.label || panelId,
+        subtitle: payload?.subtitle || "Плагин",
+        meta: payload,
+      };
+
+  inputStore.addAttachment(baseAttachment);
+  editingAttachmentId.value = null;
+  inputStore.closePanel();
+};
+
+const resolveAttachmentIcon = (item: ChatAttachment) => {
+  const pluginPanel = pluginRegistry.get("input-panels", item.kind);
+  if (pluginPanel?.options?.icon) {
+    return pluginPanel.options.icon;
+  }
+  return getAttachmentIcon(item);
+};
+
+const getMessagePreview = (msg: any, fallbackText: string) => {
   if (!msg) return "";
   for (const b of msg.content) {
-    if (b.type === "text" && (b as any).text) return (b as any).text;
-    if (b.type === "code" && (b as any).code)
-      return `Код: ${(b as any).fileName || (b as any).language}`;
-    if (b.type === "file" && (b as any).name) return `Файл: ${(b as any).name}`;
+    if (b.type === "text" && b.text) return b.text;
+    if (b.type === "code" && b.code) return `Код: ${b.fileName || b.language}`;
+    if (b.type === "file" && b.name) return `Файл: ${b.name}`;
+    if (b.title) return `${b.title}`;
   }
-  return "Вложение";
+  return fallbackText;
+};
+
+const editingMessagePreview = computed(() =>
+  getMessagePreview(messagesStore.editingMessage, "Вложение"),
+);
+const replyingMessagePreview = computed(() =>
+  getMessagePreview(messagesStore.replyingMessage, "Сообщение"),
+);
+
+const isEditing = computed(() => !!messagesStore.editingMessage);
+const isReplying = computed(() => !!messagesStore.replyingMessage);
+
+const NATIVE_PANELS: Record<string, any> = {
+  code: CodePanel,
+  color: ColorPanel,
+  todo: ChecklistPanel,
+  link: LinkPanel,
+  camera: CameraPanel,
+  voice: VoicePanel,
+};
+
+const currentPanelComponent = computed(() => {
+  if (!activePanel.value) return null;
+  if (NATIVE_PANELS[activePanel.value]) {
+    return NATIVE_PANELS[activePanel.value];
+  }
+  return (
+    pluginRegistry.get("input-panels", activePanel.value)?.component || null
+  );
 });
 
-const replyingMessagePreview = computed(() => {
-  const msg = messagesStore.replyingMessage;
-  if (!msg) return "";
-  for (const b of msg.content) {
-    if (b.type === "text" && (b as any).text) return (b as any).text;
-    if (b.type === "code" && (b as any).code)
-      return `Код: ${(b as any).fileName || (b as any).language}`;
-    if (b.type === "file" && (b as any).name) return `Файл: ${(b as any).name}`;
+const currentPanelProps = computed(() => {
+  switch (activePanel.value) {
+    case "code":
+      return {
+        initialCode: panelInitialCode.value,
+        initialLang: panelInitialLang.value,
+        initialFileName: panelInitialFileName.value,
+      };
+    case "color":
+      return {
+        initialColor: panelInitialColor.value,
+        initialTitle: panelInitialColorTitle.value,
+      };
+    case "todo":
+      return {
+        initialTitle: panelInitialChecklistTitle.value,
+        initialItems: panelInitialChecklistItems.value,
+      };
+    case "link":
+      return {
+        initialUrl: panelInitialLinkUrl.value,
+        initialTitle: panelInitialLinkTitle.value,
+      };
+    default: {
+      if (!activePanel.value) return {};
+      const pluginDef = pluginRegistry.get("input-panels", activePanel.value);
+      return {
+        ...(pluginDef?.options?.defaultProps ?? {}),
+        ...inputStore.panelPayload,
+      };
+    }
   }
-  return "Сообщение";
 });
+
+const onPanelConfirm = (payload: any) => {
+  switch (activePanel.value) {
+    case "code":
+      handleConfirmCode(payload);
+      break;
+    case "color":
+      handleConfirmColor(payload);
+      break;
+    case "todo":
+      handleConfirmChecklist(payload);
+      break;
+    case "link":
+      handleConfirmLink(payload);
+      break;
+    case "camera":
+      handleConfirmCameraPhoto(payload);
+      break;
+    case "voice":
+      handleConfirmVoiceRecording(payload);
+      break;
+    default:
+      if (activePanel.value) {
+        handleConfirmPlugin(activePanel.value, payload);
+      }
+  }
+};
 </script>
 
 <template>
@@ -137,76 +239,58 @@ const replyingMessagePreview = computed(() => {
     @dragleave.prevent="isDraggingOver = false"
     @drop.prevent="onDrop"
   >
-    <!-- 0. БЛОК РЕДАКТИРОВАНИЯ СООБЩЕНИЯ -->
+    <!-- Объединенный блок Редактирования / Ответа -->
     <Transition name="picker">
       <div
-        v-if="messagesStore.editingMessage"
+        v-if="isEditing || isReplying"
         class="mb-2.5 px-3.5 py-2 panel-glass flex items-center justify-between gap-3 z-20 relative text-white animate-fadeIn"
       >
         <div class="flex items-center gap-2.5 min-w-0">
           <div
-            class="size-7 rounded-xl bg-sky-500/20 text-sky-400 border border-sky-500/30 flex items-center justify-center shrink-0"
+            class="size-7 rounded-xl border flex items-center justify-center shrink-0"
+            :class="
+              isEditing
+                ? 'bg-sky-500/20 text-sky-400 border-sky-500/30'
+                : 'bg-violet-500/20 text-violet-400 border-violet-500/30'
+            "
           >
-            <Edit3 class="w-3.5 h-3.5" />
+            <Edit3 class="w-3.5 h-3.5" v-if="isEditing" />
+            <CornerUpLeft class="w-3.5 h-3.5" v-else />
           </div>
           <div class="flex flex-col min-w-0 text-xs">
-            <span class="text-sky-300 font-semibold flex items-center gap-1.5">
-              <span>Редактирование сообщения</span>
-              <span class="text-[10px] text-white/40 font-mono font-normal">
-                (Esc для отмены)
-              </span>
+            <span
+              class="font-semibold flex items-center gap-1.5"
+              :class="isEditing ? 'text-sky-300' : 'text-violet-300'"
+            >
+              <span>{{
+                isEditing ? "Редактирование сообщения" : "Ответ на сообщение"
+              }}</span>
+              <span
+                v-if="isEditing"
+                class="text-[10px] text-white/40 font-mono font-normal"
+                >(Esc для отмены)</span
+              >
             </span>
             <span class="text-white/60 text-[11px] truncate">
-              {{ editingMessagePreview }}
+              {{ isEditing ? editingMessagePreview : replyingMessagePreview }}
             </span>
           </div>
         </div>
 
         <button
           type="button"
-          @click="cancelEditing"
+          @click="
+            isEditing ? cancelEditing() : messagesStore.cancelReplyMessage()
+          "
           class="size-7 flex items-center justify-center rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-colors"
-          title="Отменить редактирование"
+          title="Отменить"
         >
           <XIcon class="w-3.5 h-3.5" />
         </button>
       </div>
     </Transition>
 
-    <!-- 0.1 БЛОК ОТВЕТА НА СООБЩЕНИЕ -->
-    <Transition name="picker">
-      <div
-        v-if="messagesStore.replyingMessage"
-        class="mb-2.5 px-3.5 py-2 panel-glass flex items-center justify-between gap-3 z-20 relative text-white animate-fadeIn"
-      >
-        <div class="flex items-center gap-2.5 min-w-0">
-          <div
-            class="size-7 rounded-xl bg-violet-500/20 text-violet-400 border border-violet-500/30 flex items-center justify-center shrink-0"
-          >
-            <CornerUpLeft class="w-3.5 h-3.5" />
-          </div>
-          <div class="flex flex-col min-w-0 text-xs">
-            <span class="text-violet-300 font-semibold">
-              Ответ на сообщение
-            </span>
-            <span class="text-white/60 text-[11px] truncate">
-              {{ replyingMessagePreview }}
-            </span>
-          </div>
-        </div>
-
-        <button
-          type="button"
-          @click="messagesStore.cancelReplyMessage()"
-          class="size-7 flex items-center justify-center rounded-lg text-white/40 hover:text-white hover:bg-white/10 transition-colors"
-          title="Отменить ответ"
-        >
-          <XIcon class="w-3.5 h-3.5" />
-        </button>
-      </div>
-    </Transition>
-
-    <!-- 1. БЛОК ОПРЕДЕЛЕНИЯ КОДА (Появляется при вводе ```, code=js, или текста кода) -->
+    <!-- 1. БЛОК ОПРЕДЕЛЕНИЯ КОДА -->
     <Transition name="picker">
       <div
         v-if="inlineCodeState.isCode && !activePanel && attachments.length < 5"
@@ -228,33 +312,27 @@ const replyingMessagePreview = computed(() => {
             <span
               v-if="inlineCodeState.hasBackticks"
               class="text-white/40 text-[11px]"
+              >(markdown)</span
             >
-              (markdown)
-            </span>
             <span
               v-else-if="inlineCodeState.prefixFound"
               class="text-white/40 text-[11px]"
+              >(команда)</span
             >
-              (команда)
-            </span>
           </div>
         </div>
-
         <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             @click="convertInlineCodeToSnippet"
             class="text-xs px-3 py-1 rounded-lg bg-sky-500/20 text-sky-300 hover:bg-sky-500 hover:text-white border border-sky-500/30 transition-all font-medium flex items-center gap-1.5 shadow-sm"
-            title="Преобразовать в блок кода для отправки"
           >
-            <FileCode2 class="w-3.5 h-3.5" />
-            <span>В сниппет</span>
+            <FileCode2 class="w-3.5 h-3.5" /><span>В сниппет</span>
           </button>
           <button
             type="button"
             @click="openInlineCodeInPanel"
             class="text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 hover:text-white border border-white/10 transition-all font-medium"
-            title="Открыть в компактной панели кода"
           >
             <span>В панель</span>
           </button>
@@ -281,36 +359,39 @@ const replyingMessagePreview = computed(() => {
             <span class="text-white/70 font-medium">Обнаружен цвет:</span>
             <span
               class="font-mono font-bold text-sky-300 bg-sky-500/15 px-2 py-0.5 rounded border border-sky-500/25"
+              >{{ inlineColorState.hex }}</span
             >
-              {{ inlineColorState.hex }}
-            </span>
             <span
-              v-if="inlineColorState.title && inlineColorState.title !== inlineColorState.hex"
+              v-if="
+                inlineColorState.title &&
+                inlineColorState.title !== inlineColorState.hex
+              "
               class="text-white/60 text-[11px] truncate"
             >
               «{{ inlineColorState.title }}»
             </span>
-            <span class="text-white/40 text-[10px] hidden sm:inline">
-              • Нажмите <kbd class="px-1 py-0.5 rounded bg-white/10 text-white/80 font-mono">Tab</kbd> чтобы прикрепить
-            </span>
+            <span class="text-white/40 text-[10px] hidden sm:inline"
+              >Нажмите
+              <kbd
+                class="px-1 py-0.5 rounded bg-white/10 text-white/80 font-mono"
+                >Tab</kbd
+              >
+              чтобы прикрепить</span
+            >
           </div>
         </div>
-
         <div class="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             @click="convertInlineColorToChip"
             class="text-xs px-3 py-1 rounded-lg bg-sky-500/20 text-sky-300 hover:bg-sky-500 hover:text-white border border-sky-500/30 transition-all font-medium flex items-center gap-1.5 shadow-sm"
-            title="Прикрепить карточку цвета"
           >
-            <Palette class="w-3.5 h-3.5" />
-            <span>Прикрепить</span>
+            <Palette class="w-3.5 h-3.5" /><span>Прикрепить</span>
           </button>
           <button
             type="button"
             @click="openInlineColorInPanel"
             class="text-xs px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/80 hover:text-white border border-white/10 transition-all font-medium"
-            title="Открыть в палитре цветов"
           >
             <span>В палитру</span>
           </button>
@@ -318,55 +399,18 @@ const replyingMessagePreview = computed(() => {
       </div>
     </Transition>
 
-    <!-- 2. КОМПАКТНЫЕ ПАНЕЛИ НАД ИНПУТОМ (Код, Цвет, Список, Ссылка, Камера, Голос) -->
+    <!-- 2. КОМПАКТНЫЕ ПАНЕЛИ НАД ИНПУТОМ -->
     <Transition name="picker">
-      <CodePanel
-        v-if="activePanel === 'code'"
-        :initial-code="panelInitialCode"
-        :initial-lang="panelInitialLang"
-        :initial-file-name="panelInitialFileName"
-        @close="activePanel = null"
-        @confirm="handleConfirmCode"
-      />
-
-      <ColorPanel
-        v-else-if="activePanel === 'color'"
-        :initial-color="panelInitialColor"
-        :initial-title="panelInitialColorTitle"
-        @close="activePanel = null"
-        @confirm="handleConfirmColor"
-      />
-
-      <ChecklistPanel
-        v-else-if="activePanel === 'todo'"
-        :initial-title="panelInitialChecklistTitle"
-        :initial-items="panelInitialChecklistItems"
-        @close="activePanel = null"
-        @confirm="handleConfirmChecklist"
-      />
-
-      <LinkPanel
-        v-else-if="activePanel === 'link'"
-        :initial-url="panelInitialLinkUrl"
-        :initial-title="panelInitialLinkTitle"
-        @close="activePanel = null"
-        @confirm="handleConfirmLink"
-      />
-
-      <CameraPanel
-        v-else-if="activePanel === 'camera'"
-        @close="activePanel = null"
-        @confirm="handleConfirmCameraPhoto"
-      />
-
-      <VoicePanel
-        v-else-if="activePanel === 'voice'"
-        @close="activePanel = null"
-        @confirm="handleConfirmVoiceRecording"
+      <component
+        v-if="currentPanelComponent"
+        :is="currentPanelComponent"
+        v-bind="currentPanelProps"
+        @close="inputStore.closePanel()"
+        @confirm="onPanelConfirm"
       />
     </Transition>
 
-    <!-- 3. ТРЕЙ ВЫБРАННЫХ ВЛОЖЕНИЙ (с возможностью клика для редактирования) -->
+    <!-- 3. ТРЕЙ ВЫБРАННЫХ ВЛОЖЕНИЙ -->
     <Transition name="picker">
       <div
         v-if="attachments.length > 0"
@@ -386,7 +430,6 @@ const replyingMessagePreview = computed(() => {
             border-color: var(--input-border, rgba(255, 255, 255, 0.1));
             color: var(--input-text, #fff);
           "
-          title="Нажмите для редактирования"
         >
           <div
             class="size-8 rounded-full flex items-center justify-center bg-white/5 shrink-0 overflow-hidden"
@@ -399,36 +442,33 @@ const replyingMessagePreview = computed(() => {
             <span
               v-else-if="item.kind === 'color'"
               class="w-full h-full rounded-full border border-white/20"
-              :style="{ backgroundColor: item.color?.split(' ')[0] || item.color }"
+              :style="{
+                backgroundColor: item.color?.split(' ')[0] || item.color,
+              }"
             />
             <component
               v-else
-              :is="getAttachmentIcon(item)"
+              :is="resolveAttachmentIcon(item)"
               class="w-4 h-4 opacity-70"
             />
           </div>
-
           <div class="flex flex-col min-w-0 max-w-[160px]">
-            <span class="text-sm font-medium truncate leading-tight group-hover/att:text-sky-300 transition-colors">
-              {{ item.title }}
-            </span>
-            <span class="text-xs opacity-50 uppercase leading-tight truncate">
-              {{ item.subtitle }}
-            </span>
+            <span
+              class="text-sm font-medium truncate leading-tight group-hover/att:text-sky-300 transition-colors"
+              >{{ item.title }}</span
+            >
+            <span class="text-xs opacity-50 uppercase leading-tight truncate">{{
+              item.subtitle
+            }}</span>
           </div>
-
-          <!-- Кнопка удаления вложения -->
           <button
             type="button"
             @click.stop="removeAttachment(item.id)"
             class="size-6 flex items-center justify-center rounded-full hover:bg-white/15 hover:text-rose-400 transition-colors ml-1"
-            title="Удалить"
           >
             <XIcon class="w-3.5 h-3.5" />
           </button>
         </div>
-
-        <!-- Кнопка очистки всех, если вложений несколько -->
         <button
           v-if="attachments.length > 1"
           type="button"
@@ -438,15 +478,13 @@ const replyingMessagePreview = computed(() => {
             background: var(--input-bg, rgba(15, 23, 42, 0.6));
             border-color: var(--input-border, rgba(255, 255, 255, 0.1));
           "
-          title="Удалить все вложения"
         >
-          <Trash2 class="w-3.5 h-3.5" />
-          <span>Очистить всё</span>
+          <Trash2 class="w-3.5 h-3.5" /><span>Очистить всё</span>
         </button>
       </div>
     </Transition>
 
-    <!-- 4. ОСНОВНОЕ ПОЛЕ ВВОДА (Таблетка) -->
+    <!-- 4. ОСНОВНОЕ ПОЛЕ ВВОДА -->
     <div class="ci-root relative group">
       <div
         class="ci-glass absolute inset-0 transition-all"
@@ -455,7 +493,6 @@ const replyingMessagePreview = computed(() => {
             isDraggingOver,
         }"
       ></div>
-
       <div
         class="ci-glow-wrap absolute inset-0 pointer-events-none overflow-hidden opacity-0 group-focus-within:opacity-100 transition-opacity duration-700 z-0"
       >
@@ -463,11 +500,9 @@ const replyingMessagePreview = computed(() => {
       </div>
 
       <div class="relative z-10 flex items-end gap-2.5 px-3 py-3">
-        <!-- Кнопка Плюс / Закрыть панель -->
         <button
           ref="plusBtnRef"
           type="button"
-          :title="isPlusActive ? 'Закрыть панель' : 'Добавить файл или действие'"
           @mousedown.stop
           @click="handlePlusAction"
           class="mb-0.5 flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full transition-all duration-300"
@@ -477,13 +512,13 @@ const replyingMessagePreview = computed(() => {
               : 'bg-white/5 text-white/50 hover:bg-white/10 hover:text-white'
           "
         >
-          <Transition name="icon-fade" mode="out-in">
-            <XIcon v-if="isPlusActive" key="x" class="w-5 h-5" />
+          <Transition mode="out-in" name="icon-fade">
+            <XIcon class="w-5 h-5" key="x" v-if="isPlusActive" />
             <Plus
-              v-else
-              key="plus"
-              class="w-5 h-5 transform transition-transform duration-300"
               :class="{ 'rotate-45': isMenuOpen && !isPlusActive }"
+              class="w-5 h-5 transform transition-transform duration-300"
+              key="plus"
+              v-else
             />
           </Transition>
         </button>
@@ -497,18 +532,17 @@ const replyingMessagePreview = computed(() => {
           @change="onFilesSelected"
         />
 
-        <!-- Текстовое поле ввода сообщения -->
         <div class="flex-1 min-w-0 pb-1">
           <textarea
             ref="textareaRef"
-            :value="modelValue"
+            :value="inputStore.text"
             @input="onInput"
             @paste="onPaste"
             @keydown="handleKeydown"
             @click="updateSuggestions"
             @keyup="updateSuggestions"
             :placeholder="
-              messagesStore.editingMessage
+              isEditing
                 ? 'Редактируйте сообщение...'
                 : placeholder || 'Напишите сообщение...'
             "
@@ -517,7 +551,6 @@ const replyingMessagePreview = computed(() => {
           ></textarea>
         </div>
 
-        <!-- Кнопка открытия редактора заметок -->
         <button
           type="button"
           title="Развернуть в редактор заметок"
@@ -527,12 +560,11 @@ const replyingMessagePreview = computed(() => {
           <Maximize2 class="w-4 h-4" />
         </button>
 
-        <!-- Кнопка отправки / сохранения редактирования -->
         <button
           type="button"
           @click="handleSend"
           :disabled="!canSend"
-          :title="messagesStore.editingMessage ? 'Сохранить изменения' : 'Отправить'"
+          :title="isEditing ? 'Сохранить изменения' : 'Отправить'"
           class="ci-send flex-shrink-0 w-10 h-10 mb-0.5 flex items-center justify-center rounded-full transition-all duration-300"
           :class="
             canSend
@@ -540,16 +572,15 @@ const replyingMessagePreview = computed(() => {
               : 'bg-white/5 text-white/30 cursor-not-allowed'
           "
         >
-          <Check v-if="messagesStore.editingMessage" class="w-4 h-4" />
+          <Check class="w-4 h-4" v-if="isEditing" />
           <Send
-            v-else
-            class="w-4 h-4 transform transition-transform duration-200"
             :class="{ 'translate-x-[1px] rotate-12': canSend }"
+            class="w-4 h-4 transform transition-transform duration-200"
+            v-else
           />
         </button>
       </div>
 
-      <!-- Всплывающее контекстное меню подсказок частых слов и кода -->
       <Transition name="picker">
         <SuggestionsMenu
           v-if="showSuggestions && suggestions.length > 0"
@@ -561,13 +592,12 @@ const replyingMessagePreview = computed(() => {
         />
       </Transition>
 
-      <!-- Всплывающая панель вложений (сетка 3x3) -->
       <Transition name="picker">
         <AttachmentPicker
-          v-if="showBigPicker"
           :items="fullAttachmentItems"
           @close="showBigPicker = false"
           class="absolute bottom-full left-0 mb-3 z-30"
+          v-if="showBigPicker"
         />
       </Transition>
     </div>
@@ -580,7 +610,6 @@ const replyingMessagePreview = computed(() => {
 .ci-glow-wrap {
   border-radius: var(--input-radius, 32px);
 }
-
 .panel-glass {
   background-color: var(--input-bg, rgba(15, 23, 42, 0.65));
   border: 1px solid var(--input-border, rgba(255, 255, 255, 0.1));
@@ -592,7 +621,6 @@ const replyingMessagePreview = computed(() => {
     inset 0 -1px 2px rgba(0, 0, 0, 0.2);
   border-radius: 20px;
 }
-
 .ci-glass {
   background-color: var(--input-bg, rgba(15, 23, 42, 0.45));
   border: 1px solid var(--input-border, rgba(255, 255, 255, 0.1));
@@ -603,8 +631,6 @@ const replyingMessagePreview = computed(() => {
     inset 0 2px 4px rgba(255, 255, 255, 0.05),
     inset 0 -1px 2px rgba(0, 0, 0, 0.2);
 }
-
-/* Рамка: вырезаем центр маской, остаётся только тонкое кольцо толщиной --input-glow-width */
 .ci-glow-wrap {
   padding: var(--input-glow-width, 1.5px);
   -webkit-mask:
@@ -616,7 +642,6 @@ const replyingMessagePreview = computed(() => {
     linear-gradient(#fff 0 0);
   mask-composite: exclude;
 }
-
 .ci-glow-spin {
   opacity: var(--input-glow-opacity, 1);
   background: conic-gradient(
@@ -631,13 +656,11 @@ const replyingMessagePreview = computed(() => {
   );
   animation: ci-spin var(--input-glow-speed, 4s) linear infinite;
 }
-
 @keyframes ci-spin {
   to {
     transform: rotate(360deg);
   }
 }
-
 .ci-textarea {
   color: var(--input-text, #fff);
   font-size: var(--input-font-size, 15px);
@@ -650,7 +673,6 @@ const replyingMessagePreview = computed(() => {
 .ci-textarea::placeholder {
   color: var(--input-placeholder, rgba(255, 255, 255, 0.4));
 }
-
 .ci-send-active {
   background: var(--input-send-bg, #38bdf8);
   color: var(--input-send-text, #fff);
@@ -659,7 +681,6 @@ const replyingMessagePreview = computed(() => {
 .ci-send-active:hover {
   background: var(--input-send-bg-hover, #7dd3fc);
 }
-
 .icon-fade-enter-active,
 .icon-fade-leave-active {
   transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -672,7 +693,6 @@ const replyingMessagePreview = computed(() => {
   opacity: 0;
   transform: scale(0.5) rotate(90deg);
 }
-
 .picker-enter-active,
 .picker-leave-active {
   transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
@@ -682,7 +702,6 @@ const replyingMessagePreview = computed(() => {
   opacity: 0;
   transform: translateY(10px) scale(0.95);
 }
-
 .custom-scrollbar::-webkit-scrollbar {
   height: 4px;
 }

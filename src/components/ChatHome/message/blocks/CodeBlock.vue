@@ -8,16 +8,16 @@ import {
   Maximize2,
   MoreVertical,
 } from "lucide-vue-next";
-import CodePreview from "../code/CodePreview.vue";
+import { useModalStore } from "@/stores/appModal";
 import { getLanguageFromFileName } from "@/utils/language";
-import type { Message } from "@/types/message.ts";
+import type { Message } from "@/types/message";
 
 type CodeBlock = Extract<Message["content"][number], { type: "code" }>;
 
 const props = defineProps<{
   block: CodeBlock;
 }>();
-
+const modal = useModalStore();
 const PREVIEW_LINES = 5;
 
 const isActionsOpen = ref(false);
@@ -49,13 +49,10 @@ const title = computed(() => props.block.fileName ?? language.value);
 const safeCode = computed(() => {
   const block = props.block as any;
 
-  // Проверяем все возможные варианты, куда инпут мог положить текст кода
   const raw = block.code ?? block.content ?? block.text ?? block.value ?? "";
 
-  // Если это строка — возвращаем её
   if (typeof raw === "string") return raw;
 
-  // Если это вложенный объект (например, сам attachment), ищем текст внутри него
   if (typeof raw === "object" && raw !== null) {
     return String(
       raw.code ||
@@ -87,22 +84,29 @@ const copy = async () => {
     console.error(e);
   }
 };
-
+const openModalCode = () => {
+  modal.toggle("code-modal", {
+    code: safeCode.value,
+    language: language.value,
+  });
+};
 const actionBtn =
   "flex size-7 shrink-0 items-center justify-center rounded-md text-on-surface-variant transition-all duration-200 ease-apple hover:bg-white/5 hover:text-on-surface active:scale-90";
 </script>
 
 <template>
-  <div class="w-full min-w-0 overflow-hidden bg-bg-(--msg-bg-own)/50">
-    <div class="flex h-8 items-center justify-between pr-1 pl-3">
+  <div
+    class="w-full min-w-0 overflow-hidden bg-bg-(--msg-bg-own)/50 rounded-xl border border-white/10"
+  >
+    <div class="flex h-8 items-center justify-between pr-1 pl-3 bg-black/20">
       <div class="flex min-w-0 items-center gap-2">
-        <FileCode2 class="size-3.5 shrink-0 text-on-surface opacity-80" />
-        <p class="truncate text-xs font-medium text-on-surface">
+        <FileCode2 class="size-3.5 shrink-0 text-sky-400 opacity-90" />
+        <p class="truncate text-xs font-medium text-white/90 font-mono">
           {{ title }}
         </p>
       </div>
 
-      <div ref="actionsRoot" class="flex items-center gap-0.5">
+      <div ref="actionsRoot" class="flex items-center gap-0.5 relative">
         <div
           class="flex origin-right items-center gap-0.5 overflow-hidden transition-all duration-300 ease-apple"
           :class="
@@ -126,19 +130,19 @@ const actionBtn =
           <button
             :class="actionBtn"
             title="На весь экран"
-            @click.stop="((isFullscreen = true), (isActionsOpen = false))"
+            @click.stop="openModalCode"
           >
             <Maximize2 class="size-3" />
           </button>
 
           <button :class="actionBtn" title="Копировать" @click.stop="copy">
-            <Check v-if="isCopied" class="size-3 text-accent" />
+            <Check v-if="isCopied" class="size-3 text-emerald-400" />
             <Copy v-else class="size-3" />
           </button>
         </div>
 
         <button
-          :class="[actionBtn, { 'bg-white/5 text-on-surface': isActionsOpen }]"
+          :class="[actionBtn, { 'bg-white/10 text-white': isActionsOpen }]"
           title="Действия"
           @click.stop="isActionsOpen = !isActionsOpen"
         >
@@ -148,9 +152,5 @@ const actionBtn =
     </div>
 
     <div class="h-px w-full bg-white/5" />
-
-    <div class="px-2 py-1.5">
-      <CodePreview :code="preview" :language="language" />
-    </div>
   </div>
 </template>

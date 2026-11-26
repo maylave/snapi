@@ -6,10 +6,25 @@ export interface ChatNode {
   [key: string]: unknown; // уточни под схему nodes
 }
 
+export type DeviceType = "pc" | "laptop" | "mobile" | "server";
+
 export interface DeviceInfo {
   deviceId: string;
   status: "trusted" | "pending" | "blocked";
+  deviceType?: DeviceType;
+  hostname?: string;
+  ip?: string;
+  port?: number;
   [key: string]: unknown;
+}
+
+export interface DeviceTransferConfig {
+  deviceType: DeviceType;
+  deviceName: string;
+  syncAllMessages: boolean;
+  syncChatIds: string[];
+  fileLimitEnabled: boolean;
+  maxFileSizeMb: number;
 }
 
 /** То, что лежит в поле content сообщения на беке */
@@ -75,6 +90,21 @@ export interface ApiActions {
 
   "device:approve": { req: { deviceId: string }; res: { success: boolean } };
   "device:block": { req: { deviceId: string }; res: { success: boolean } };
+  "device:list": { req: void; res: DeviceInfo[] };
+  "device:discover": { req: void; res: { success: boolean } };
+  "device:syncNow": { req: void; res: { success: boolean } };
+  "device:connect": {
+    req: { ip: string; port: number };
+    res: { success: boolean };
+  };
+  "device:config:get": {
+    req: void;
+    res: DeviceTransferConfig;
+  };
+  "device:config:update": {
+    req: Partial<DeviceTransferConfig>;
+    res: { success: boolean; config: DeviceTransferConfig };
+  };
 
   "notification:send": {
     req: {
@@ -126,6 +156,11 @@ export interface ServerEvents {
     type: "upload" | "download";
     status: "started" | "transferring" | "completed" | "error";
   };
+  "file:rejected": {
+    fileName: string;
+    reason: "FILE_SIZE_LIMIT_EXCEEDED";
+    maxBytes: number;
+  };
   "app:sync": {
     entity: "device" | "chat" | "messages" | "database";
     status: "syncing" | "synced" | "failed";
@@ -144,5 +179,6 @@ export interface ServerEvents {
 
   "device:permission-request": { device: DeviceInfo };
   "device:online": { device: DeviceInfo };
+  "device:discovered": { device: DeviceInfo };
   "device:status-changed": { deviceId: string; status: DeviceInfo["status"] };
 }

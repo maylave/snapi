@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-const root = "C:/Users/Mi/snapi-app/server";
+const root = fileURLToPath(new URL(".", import.meta.url));
 const stage = path.join(root, "bundle-stage");
 
 if (fs.existsSync(stage)) {
@@ -62,10 +63,6 @@ patchPeToGui(bundledNodeExe);
 
 // 5. Запуск caxa с флагом --no-include-node (чтобы не перезаписывать наш пропатченный node.exe)
 // и уникальным --identifier (чтобы не использовать старый кэш из Temp/caxa)
-try {
-  execSync("taskkill /F /IM server.exe /IM snapi-server.exe 2>nul", { stdio: "ignore" });
-} catch {}
-
 const buildId = `snapi-${Date.now()}`;
 console.log(`Building server.exe with caxa (identifier: ${buildId}, no-include-node)...`);
 execSync(
@@ -77,25 +74,20 @@ execSync(
 patchPeToGui(path.join(root, "server.exe"));
 
 // 7. Копируем готовый сервер в binaries для Tauri
+fs.mkdirSync(path.join(root, "../src-tauri/binaries"), { recursive: true });
 fs.copyFileSync(
   path.join(root, "server.exe"),
-  "C:/Users/Mi/snapi-app/src-tauri/binaries/snapi-server-x86_64-pc-windows-msvc.exe"
+  path.join(root, "../src-tauri/binaries/snapi-server-x86_64-pc-windows-msvc.exe")
 );
 
 // Копируем в target/debug и target/release если они есть
-const debugTarget = "C:/Users/Mi/snapi-app/src-tauri/target/debug/snapi-server.exe";
+const debugTarget = path.join(root, "../src-tauri/target/debug/snapi-server.exe");
 if (fs.existsSync(path.dirname(debugTarget))) {
   try { fs.copyFileSync(path.join(root, "server.exe"), debugTarget); } catch (e) {}
 }
-const releaseTarget = "C:/Users/Mi/snapi-app/src-tauri/target/release/snapi-server.exe";
+const releaseTarget = path.join(root, "../src-tauri/target/release/snapi-server.exe");
 if (fs.existsSync(path.dirname(releaseTarget))) {
   try { fs.copyFileSync(path.join(root, "server.exe"), releaseTarget); } catch (e) {}
-}
-
-// Копируем в установленную папку Snapi
-const installedPath = "C:/Users/Mi/AppData/Local/Snapi/snapi-server.exe";
-if (fs.existsSync(path.dirname(installedPath))) {
-  try { fs.copyFileSync(path.join(root, "server.exe"), installedPath); } catch (e) {}
 }
 
 console.log("Testing server.exe execution...");

@@ -26,34 +26,51 @@ const mediaItems = computed(() => {
     code?: string;
   }> = [];
 
+  // 🌟 Безопасная функция для извлечения текста кода
+  const getRawText = (block: any) => {
+    if (!block) return "";
+    const raw = block.code ?? block.content ?? block.text ?? block.value ?? "";
+    if (typeof raw === "string") return raw;
+    if (typeof raw === "object" && raw !== null) {
+      return String(raw.content || raw.code || raw.text || raw.value || "");
+    }
+    return String(raw);
+  };
+
   for (const msg of chatMessages) {
     for (const block of msg.content) {
-      if (block.type === "image") {
+      // 🌟 Сужаем тип через any для избежания ошибок TS
+      const b = block as any;
+
+      if (b.type === "image") {
         items.push({
           type: "photo",
-          src: block.url,
-          label: block.alt || "Изображение",
+          src: b.url,
+          label: b.alt || "Изображение",
         });
-      } else if (block.type === "video") {
+      } else if (b.type === "video") {
         items.push({
           type: "video",
-          src: block.url,
+          src: b.url,
           label: "Видеозапись",
           duration: "Видео",
         });
-      } else if (block.type === "code") {
+      } else if (b.type === "code") {
+        // 🌟 Безопасное извлечение кода перед обращением к .length
+        const safeCodeText = getRawText(b);
+
         items.push({
           type: "code",
-          label: block.fileName || `snippet.${block.language || "txt"}`,
-          size: `${block.code.length} симв.`,
-          code: block.code,
+          label: b.fileName || `snippet.${b.language || "txt"}`,
+          size: `${safeCodeText.length} симв.`,
+          code: safeCodeText,
         });
-      } else if (block.type === "file") {
+      } else if (b.type === "file") {
         items.push({
           type: "file",
-          src: block.url,
-          label: block.name || "Файл",
-          size: block.size,
+          src: b.url,
+          label: b.name || "Файл",
+          size: b.size,
         });
       }
     }

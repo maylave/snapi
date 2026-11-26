@@ -1,40 +1,53 @@
 // src/services/plugins/ComponentRegistry.ts
-import { reactive, shallowRef, type Component } from 'vue'
+import { reactive, shallowRef, type Component } from "vue";
 
 export interface RegistryItem {
-	component: Component
-	options?: Record<string, any>
+  id: string; // Добавлено поле id для соответствия
+  component: Component;
+  options?: Record<string, any>;
 }
 
 class ComponentRegistry {
-	private registry = reactive<Record<string, Record<string, RegistryItem>>>({})
+  // Структура: { zone: { id: RegistryItem } }
+  private registry = reactive<Record<string, Record<string, RegistryItem>>>({});
 
-	register(
-		zone: string,
-		type: string,
-		component: Component,
-		options: Record<string, any> = {}
-	) {
-		if (!this.registry[zone]) {
-			this.registry[zone] = {}
-		}
-		this.registry[zone][type] = {
-			component: shallowRef(component).value,
-			options
-		}
-		console.log(`[Registry] В зону '${zone}' добавлен: '${type}'`)
-	}
+  register(
+    zone: string,
+    // Мы ожидаем объект, похожий на RegistryEntry из inputAPI
+    entry: { id: string; component: Component; options?: Record<string, any> },
+  ) {
+    if (!this.registry[zone]) {
+      this.registry[zone] = {};
+    }
 
-	unregister(zone: string, type: string) {
-		if (this.registry[zone] && this.registry[zone][type]) {
-			delete this.registry[zone][type]
-			console.log(`[Registry] Из зоны '${zone}' удален: '${type}'`)
-		}
-	}
+    // Создаем RegistryItem и сохраняем
+    const item: RegistryItem = {
+      id: entry.id,
+      component: shallowRef(entry.component).value,
+      options: entry.options,
+    };
 
-	get(zone: string, type: string): RegistryItem | undefined {
-		return this.registry[zone]?.[type]
-	}
+    this.registry[zone][entry.id] = item;
+    console.log(`[Registry] В зону '${zone}' добавлен: '${entry.id}'`);
+  }
+
+  unregister(zone: string, id: string) {
+    if (this.registry[zone] && this.registry[zone][id]) {
+      delete this.registry[zone][id];
+      console.log(`[Registry] Из зоны '${zone}' удален: '${id}'`);
+    }
+  }
+
+  get(zone: string, id: string): RegistryItem | undefined {
+    return this.registry[zone]?.[id];
+  }
+
+  // 🌟 НОВЫЙ МЕТОД getAll 🌟
+  getAll(zone: string): RegistryItem[] {
+    const zoneItems = this.registry[zone];
+    if (!zoneItems) return [];
+    return Object.values(zoneItems);
+  }
 }
 
-export const pluginRegistry = new ComponentRegistry()
+export const pluginRegistry = new ComponentRegistry();
