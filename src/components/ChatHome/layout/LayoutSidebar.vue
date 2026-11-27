@@ -2,6 +2,7 @@
 import { ref } from "vue";
 
 import { Settings as SettingsIcon, Puzzle } from "lucide-vue-next";
+import PluginShortcuts from "../sidebar/PluginShortcuts.vue";
 import Search from "../sidebar/Search.vue";
 import ChatList from "../chat-list/ChatList.vue";
 import { useAppStore } from "@/stores/appLayout"; 
@@ -56,6 +57,7 @@ const searchQuery = ref("");
 
       <!-- Список чатов: flex-колонка, чтобы ChatList занял всю высоту -->
       <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <PluginShortcuts :query="searchQuery"/>
         <ChatList />
       </div>
       

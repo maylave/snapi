@@ -1,0 +1,11 @@
+{
+  "apiVersion": 1,
+  "id": "community.checklist",
+  "name": "Список дел",
+  "sidebar": "Дела",
+  "keywords": [
+    "задачи",
+    "список"
+  ],
+  "entry": "main.ts"
+}

@@ -1,6 +1,6 @@
 import { shallowRef } from "vue";
 
-export interface Pack { apiVersion: 1; id: string; name: string; dependencies?: string[]; description?: string; source: string }
+export interface Pack { apiVersion: 1; id: string; name: string; sidebar?: string; keywords?: string[]; dependencies?: string[]; description?: string; source: string }
 interface State { flags?: Record<string,boolean>; preferences?: Record<string,boolean>; packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
 const key = "snapi.plugin-library.v1";
 export function parsePack(value: unknown): Pack {
@@ -9,7 +9,9 @@ export function parsePack(value: unknown): Pack {
     || typeof p.name !== "string" || !p.name.trim() || typeof p.source !== "string" || !p.source.trim())
     throw Error("Проверьте id, name, source и apiVersion пакета.");
   if(p.dependencies !== undefined && (!Array.isArray(p.dependencies)||!p.dependencies.every(d=>typeof d==="string"))) throw Error("Некорректные зависимости");
-  return {dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
+  if (p.sidebar !== undefined && typeof p.sidebar !== "string") throw Error("sidebar должен быть текстом");
+  if (p.keywords !== undefined && (!Array.isArray(p.keywords) || !p.keywords.every(k=>typeof k==="string"))) throw Error("keywords должен быть списком слов");
+  return {sidebar:p.sidebar?.trim(), keywords:p.keywords, dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
 }
 function read(): State {
   const raw = localStorage.getItem(key);

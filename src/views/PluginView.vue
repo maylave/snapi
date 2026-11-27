@@ -26,6 +26,17 @@ const enabledOnly = ref(false);
 const picker = ref<HTMLInputElement>();
 const status = ref("");
 const working = ref(false);
+const manifests=import.meta.glob<{id:string;name:string;description?:string}>("../../examples/plugins/*/manifest.json",{eager:true,import:"default"});
+const downloads=Object.entries(manifests).map(([path,p])=>({...p,url:import.meta.env.BASE_URL+"packs/"+path.split("/").at(-2)+".zip"}));
+const available=computed(()=>downloads.filter(p=>!enabledOnly.value && !extensions.value.some(e=>e.id===p.id) && p.name.toLowerCase().includes(query.value.trim().toLowerCase())));
+async function downloadPack(url:string){
+  working.value=true;
+  try{
+    const response=await fetch(url);if(!response.ok)throw Error("Архив недоступен");
+    const pack=await readPack(new File([await response.blob()],"plugin.zip"));
+    change(pack.id,true,pack);status.value="Установлен плагин «"+pack.name+"»";
+  }catch(e){status.value=String(e)}finally{working.value=false}
+}
 const cards=computed(()=>extensions.value.map(p=>({...p,enabled:enabled(p)})));
 const filtered = computed(() => cards.value.filter(p => (!enabledOnly.value || p.enabled) &&
   (p.name+" "+p.description).toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase())));
@@ -63,9 +74,10 @@ function remove(id:string) {
     <button class="import" :disabled="working" @click="picker?.click()"><ArrowUpFromLine :size="17"/>{{working?'Установка…':'Загрузить пакет'}}</button>
     <input ref="picker" hidden type="file" accept=".zip,.json" @change="importFile">
   </div>
-  <nav aria-label="Фильтр плагинов"><button :aria-pressed="!enabledOnly" @click="enabledOnly=false">Все плагины <small>{{cards.length}}</small></button><button :aria-pressed="enabledOnly" @click="enabledOnly=true">Включённые <small>{{cards.filter(p=>p.enabled).length}}</small></button></nav>
+  <nav aria-label="Фильтр плагинов"><button :aria-pressed="!enabledOnly" @click="enabledOnly=false">Все плагины <small>{{cards.length+downloads.filter(p=>!extensions.some(e=>e.id===p.id)).length}}</small></button><button :aria-pressed="enabledOnly" @click="enabledOnly=true">Включённые <small>{{cards.filter(p=>p.enabled).length}}</small></button></nav>
   <p v-if="status" role="status" class="notice">{{status}} <button aria-label="Закрыть сообщение" @click="status=''"><X :size="16"/></button></p>
-  <section v-if="filtered.length" class="gridlist" aria-label="Каталог плагинов">
+  <section v-if="filtered.length || available.length" class="gridlist" aria-label="Каталог плагинов">
+    <article v-for="p in available" :key="p.id" class="card"><div class="art external"><div class="gridpaper"></div><div class="glyph"><FileArchive/></div></div><div class="content"><h2>{{p.name}}</h2><p>{{p.description}}</p><footer><button class="switch" :disabled="working" @click="downloadPack(p.url)">Установить</button><a :href="p.url" download>Скачать ZIP</a></footer></div></article>
     <article v-for="p in filtered" :key="p.id ?? 'editor'" class="card">
       <div class="art" :class="{external:p.id}"><div class="gridpaper"></div><div class="glyph"><component :is="p.layout?Code2:Package" :size="33"/></div></div>
       <div class="content"><div class="heading"><h2>{{p.name}}</h2><span v-if="p.enabled" class="active"><Check :size="13"/> Включён</span></div>
