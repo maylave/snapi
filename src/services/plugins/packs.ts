@@ -1,6 +1,6 @@
 import { shallowRef } from "vue";
 
-export interface Pack { apiVersion: 1; id: string; name: string; source: string }
+export interface Pack { apiVersion: 1; id: string; name: string; description?: string; source: string }
 interface State { packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
 const key = "snapi.plugin-library.v1";
 export function parsePack(value: unknown): Pack {
@@ -8,7 +8,7 @@ export function parsePack(value: unknown): Pack {
   if (p?.apiVersion !== 1 || typeof p.id !== "string" || !/^[a-z][a-z0-9.-]{1,63}$/.test(p.id)
     || typeof p.name !== "string" || !p.name.trim() || typeof p.source !== "string" || !p.source.trim())
     throw Error("Проверьте id, name, source и apiVersion пакета.");
-  return {apiVersion: 1, id:p.id, name:p.name.trim(), source:p.source};
+  return {apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
 }
 function read(): State {
   const raw = localStorage.getItem(key);
