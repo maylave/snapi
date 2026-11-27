@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch} from "vue";
 import {compileWorkspace} from "@/types/compileWorkspace";
-import type {Pack} from "@/services/plugins/packs";
+import {pluginState,chooseView,type Pack} from "@/services/plugins/packs";
 import type {AppNode} from "@/types/chat";
 import {useNodeStore} from "@/stores/node";
 const props=defineProps<{chat:AppNode; pack:Pack}>();
@@ -40,9 +40,9 @@ watch(data,(next,prev)=>{
 onMounted(()=>{
   window.addEventListener("message",receive);
   const theme=getComputedStyle(document.documentElement);
-  try { documentText.value=compileWorkspace(props.pack.source,props.chat.label,{background:theme.getPropertyValue("--color-surface-container"),foreground:theme.getPropertyValue("--color-on-surface"),accent:theme.getPropertyValue("--color-accent")}); }
+  try { documentText.value=compileWorkspace(props.pack.source,props.chat.label,{background:theme.getPropertyValue("--color-surface-container"),foreground:theme.getPropertyValue("--color-on-surface"),accent:theme.getPropertyValue("--color-accent")},Object.fromEntries((props.pack.settings??[]).map(s=>[s.key,pluginState.value.preferences?.[props.pack.id+"/"+s.key]??s.default]))); }
   catch(e){error.value=String(e)}
 });
 onUnmounted(()=>window.removeEventListener("message",receive));
 </script>
-<template><p v-if="error" role="alert">{{error}}</p><iframe v-else-if="documentText" ref="frame" class="h-full w-full border-0" sandbox="allow-scripts" :srcdoc="documentText" :title="pack.name"/></template>
+<template><Teleport to="body" :disabled="!pack.fullscreen"><section :class="pack.fullscreen ? 'fixed inset-0 z-50 bg-background' : 'h-full'"><button v-if="pack.fullscreen" class="absolute right-3 top-3 rounded-lg bg-(--menu-bg) px-2 py-1 text-on-surface" aria-label="Вернуться в чат" title="Вернуться в чат" @click="chooseView(chat.id,'')">✕</button><p v-if="error" role="alert">{{error}}</p><iframe v-else-if="documentText" ref="frame" class="h-full w-full border-0" sandbox="allow-scripts" :srcdoc="documentText" :title="pack.name"/></section></Teleport></template>

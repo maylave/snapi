@@ -1,6 +1,6 @@
 import ts from "typescript";
 
-export function compileWorkspace(source: string, label: string, theme?: { background: string; foreground: string; accent: string }): string {
+export function compileWorkspace(source: string, label: string, theme?: { background: string; foreground: string; accent: string }, settings: Record<string,unknown> = {}): string {
   const result = ts.transpileModule(source, {
     reportDiagnostics: true,
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
@@ -47,6 +47,7 @@ function storageRequest(action, key, value) {
   });
 }
 const ui = {
+  settings: Object.freeze(${JSON.stringify(settings)}),
   storage: {
     get: key => storageRequest("get", key),
     set: (key, value) => storageRequest("set", key, value),

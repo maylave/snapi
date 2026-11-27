@@ -1,6 +1,6 @@
 import {computed,defineAsyncComponent,type Component} from "vue";
-import {pluginState,commitPlugins,type Pack} from "./packs";
-export interface Extension {id:string;name:string;description?:string;source?:string;dependencies?:string[];view?:()=>Promise<{default:Component}>;layout?:()=>Promise<{default:Component}>;modal?:{id:string;load:()=>Promise<{default:Component}>;action:string;key:string};settings?:{key:string;label:string;default:boolean}[]}
+import {pluginState,commitPlugins,type Pack,type PackSetting} from "./packs";
+export interface Extension {id:string;name:string;description?:string;source?:string;dependencies?:string[];view?:()=>Promise<{default:Component}>;layout?:()=>Promise<{default:Component}>;modal?:{id:string;load:()=>Promise<{default:Component}>;action:string;key:string};settings?:PackSetting[]}
 const modules=import.meta.glob<{default:Extension}>("../../../packages/*/plugin.ts",{eager:true});
 export const catalog=Object.values(modules).map(m=>m.default);
 export const extensions=computed<Extension[]>(()=>[...catalog,...pluginState.value.packs.filter(p=>!catalog.some(c=>c.id===p.id))]);

@@ -1,7 +1,8 @@
 import { shallowRef } from "vue";
 
-export interface Pack { apiVersion: 1; id: string; name: string; sidebar?: string; keywords?: string[]; dependencies?: string[]; description?: string; source: string }
-interface State { flags?: Record<string,boolean>; preferences?: Record<string,boolean>; packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
+export interface PackSetting {key:string;label:string;type?:"number"|"text"|"boolean";default:number|string|boolean}
+export interface Pack { fullscreen?:boolean; settings?:PackSetting[]; apiVersion: 1; id: string; name: string; sidebar?: string; keywords?: string[]; dependencies?: string[]; description?: string; source: string }
+interface State { flags?: Record<string,boolean>; preferences?: Record<string,string|number|boolean>; packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
 const key = "snapi.plugin-library.v1";
 export function parsePack(value: unknown): Pack {
   const p = value as Partial<Pack> | null;
@@ -11,7 +12,11 @@ export function parsePack(value: unknown): Pack {
   if(p.dependencies !== undefined && (!Array.isArray(p.dependencies)||!p.dependencies.every(d=>typeof d==="string"))) throw Error("Некорректные зависимости");
   if (p.sidebar !== undefined && typeof p.sidebar !== "string") throw Error("sidebar должен быть текстом");
   if (p.keywords !== undefined && (!Array.isArray(p.keywords) || !p.keywords.every(k=>typeof k==="string"))) throw Error("keywords должен быть списком слов");
-  return {sidebar:p.sidebar?.trim(), keywords:p.keywords, dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
+  if(p.settings !== undefined && (!Array.isArray(p.settings) || !p.settings.every(s =>
+    s && typeof s.key==="string" && /^[a-z][a-z0-9_-]*$/i.test(s.key) && typeof s.label==="string" &&
+    (s.type==="number" ? typeof s.default==="number" && Number.isFinite(s.default) : s.type==="text" ? typeof s.default==="string" : (!s.type || s.type==="boolean") && typeof s.default==="boolean")
+  ))) throw Error("Некорректные настройки пакета");
+  return {fullscreen:p.fullscreen===true,settings:p.settings,sidebar:p.sidebar?.trim(), keywords:p.keywords, dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
 }
 function read(): State {
   const raw = localStorage.getItem(key);

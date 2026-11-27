@@ -10,5 +10,20 @@
     "исходники",
     "проект"
   ],
-  "entry": "main.ts"
+  "entry": "main.ts",
+  "fullscreen": true,
+  "settings": [
+    {
+      "key": "maxMiB",
+      "label": "Максимальный размер проекта в МиБ (0 — без лимита)",
+      "type": "number",
+      "default": 0
+    },
+    {
+      "key": "extensions",
+      "label": "Расширения через запятую (пусто — все)",
+      "type": "text",
+      "default": ""
+    }
+  ]
 }

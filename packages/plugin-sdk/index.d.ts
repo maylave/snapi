@@ -1,5 +1,6 @@
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
 export interface SnapiUI {
+  readonly settings: Readonly<Record<string, string | number | boolean>>;
   storage: {
     get(key:string):Promise<Json | undefined>;
     set(key:string,value:Json):Promise<void>;
