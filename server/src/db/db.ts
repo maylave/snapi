@@ -33,7 +33,8 @@ function getDatabasePath(): string {
   return dbPath;
 }
 
-const sqlite = new Database(getDatabasePath())
+export const databasePath = getDatabasePath()
+const sqlite = new Database(databasePath)
 
 // Автоматическая инициализация таблиц при первом старте
 sqlite.exec(`

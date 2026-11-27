@@ -9,6 +9,7 @@ import {
   type ChatMenuContext,
 } from "@/config/contextMenu/ChatContext";
 import NodeItem, { type NodeContextMenuPayload } from "./NodeItem.vue";
+import { workspaceNavigation } from "../layout/workspaceNavigation";
 import { useModalStore } from "@/stores/appModal";
 const nodeStore = useNodeStore();
 const contextMenu = useContextMenuStore();
@@ -103,6 +104,33 @@ const onNodeContextMenu = (p: NodeContextMenuPayload) => {
     context,
   );
 
+  if (context === "node") {
+    const open = (action: "code" | "messages" | "workspace") => {
+      void nodeStore.selectChat(p.node.id);
+      workspaceNavigation.value = { chatId: p.node.id, action };
+    };
+    const source = p.node.metaDate.chat?.workspace?.source;
+    const type = p.node.metaDate.chat?.chatType;
+    items.unshift({ id: "workspaceCode", label: "Редактировать в конструкторе", action: () => open("code") });
+    if (type === "constructor" || type === "design") {
+      items.splice(1, 0,
+        { id: "workspaceOpen", label: "Пространство", action: () => open("workspace") },
+        { id: "workspaceMessages", label: "Сообщения", action: () => open("messages") },
+      );
+    }
+    if (source) items.splice(1, 0, {
+      id: "workspaceDownload",
+      label: "Скачать .ts",
+      action: () => {
+        const url = URL.createObjectURL(new Blob([source], { type: "text/plain;charset=utf-8" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "snapi-interface.ts";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+    });
+  }
   contextMenu.openAtPoint(p.x, p.y, items);
 };
 

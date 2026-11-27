@@ -3,11 +3,13 @@ import { modalAPI } from "./modal";
 import { inputAPI } from "./input";
 import { hotkeysAPI } from "./hotkeys";
 import {} from "./code";
-// import { chatAPI } from './chat'
+import { chatTypesAPI, workspaceBlocksAPI } from "./chatTypes";
 
 export const coreApi = {
   modal: modalAPI,
   input: inputAPI,
+  chatTypes: chatTypesAPI,
+  workspaceBlocks: workspaceBlocksAPI,
   hotkeys: hotkeysAPI, // 🌟 Изменили с hotkeysAPI на hotkeys
 };
 

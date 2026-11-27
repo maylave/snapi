@@ -83,6 +83,15 @@ export class UserController {
 		return device.status === 'trusted'
 	}
 
+	async listDevices() {
+		const groups = await Promise.all([
+			this.userDb.getDevicesByStatus('trusted'),
+			this.userDb.getDevicesByStatus('pending'),
+			this.userDb.getDevicesByStatus('blocked'),
+		])
+		return groups.flat().filter(device => device.deviceId !== 'test-pc-01')
+	}
+
 	async getAllTrustedDevices() {
 		return await this.userDb.getDevicesByStatus('trusted')
 	}

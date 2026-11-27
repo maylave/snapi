@@ -1,12 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import { db } from "./db/db.js";
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
+import { eq } from "drizzle-orm";
+import { Discovery } from "./network/DeviceDiscoverer.js";
+import { db, databasePath } from "./db/db.js";
 import { usersTable, nodes } from "./db/sqema.js";
-import { generateIdUser } from "./utils/accountId.js";
 
 import {
   startWebSocketServer,
   onTextMessage,
+  onConnection,
+  activeDeviceSockets,
   onBinaryMessage,
 } from "./network/NetworkManager.js";
 import { handleTextPacket, handleBinaryPacket } from "./network/handlers.js";
@@ -27,26 +32,20 @@ import { UserDbService } from "./repositories/DeviceDiscoverer.js";
 import { MessageDbService } from "./repositories/MessageRepository.js";
 
 export async function startApp() {
-  const userName = "Артем";
-  const accountId = generateIdUser(userName);
-  const myDeviceId = `device-${accountId}-01`;
-
-  // Инициализация БД
+  const identityPath = path.join(path.dirname(databasePath), "device-id");
   try {
-    await db.insert(usersTable).values({ name: userName, accountId });
-  } catch (e) {}
+    fs.writeFileSync(identityPath, randomUUID(), { flag: "wx" });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+  const myDeviceId = fs.readFileSync(identityPath, "utf8").trim();
+  const accountId = myDeviceId;
+  await db.insert(usersTable).values({ name: hostname(), accountId }).onConflictDoNothing();
+  const [profile] = await db.select().from(usersTable).where(eq(usersTable.accountId, accountId));
+  let userName = profile?.name ?? hostname();
 
-  try {
-    await db
-      .insert(nodes)
-      .values({ id: "test-chat-1", type: "chat", name: "Тестовая комната" });
-  } catch (e) {}
-
-  try {
-    await db
-      .insert(nodes)
-      .values({ id: "hello", type: "chat", name: "Общий чат" });
-  } catch (e) {}
+  // Общий чат доступен при первом запуске и имеет одинаковый ID на устройствах.
+  await db.insert(nodes).values({ id: "hello", type: "chat", name: "Общий чат" }).onConflictDoNothing();
 
   // Контроллеры
   const userController = new UserController(new UserDbService(), accountId);
@@ -57,20 +56,42 @@ export async function startApp() {
   );
   const chatController = new ChatController(myDeviceId, userController);
 
-  // Авторизуем тестовый браузер заранее
-  await userController.handleDiscoveredDevice(
-    "test-pc-01",
-    accountId,
-    "127.0.0.1",
-    "pc",
-  );
-
-  // Сеть между устройствами (P2P, порт 8080)
-  try { startWebSocketServer(8080); } catch (e) { console.warn("[App] P2P port 8080 unavailable:", e); }
-  onTextMessage((ws, msg) =>
-    handleTextPacket(ws, msg, messageController, chatController),
-  );
-  onBinaryMessage((ws, buf) => handleBinaryPacket(ws, buf));
+  const peerIds = new WeakMap<object, string>();
+  onConnection(ws => ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: hostname() })));
+  onTextMessage(async (ws, msg, address) => {
+    try {
+      if (msg.type === "AUTH") {
+        if (peerIds.has(ws) || typeof msg.deviceId !== "string" ||
+            !/^[0-9a-f-]{36}$/i.test(msg.deviceId) || msg.deviceId === myDeviceId) return;
+        const peerId = msg.deviceId;
+        peerIds.set(ws, peerId);
+        const name = typeof msg.name === "string" ? msg.name.trim().slice(0, 120) : peerId;
+        await db.insert(usersTable).values({ name: name || peerId, accountId: peerId }).onConflictDoNothing();
+        await userController.handleDiscoveredDevice(peerId, peerId, address);
+        if (ws.readyState === ws.OPEN) activeDeviceSockets.set(peerId, ws);
+        return;
+      }
+      const peerId = peerIds.get(ws);
+      if (!peerId || activeDeviceSockets.get(peerId) !== ws || !(await userController.isDeviceTrusted(peerId))) return;
+      handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController);
+    } catch (error) {
+      console.warn("[P2P] Не удалось обработать пакет:", error);
+    }
+  });
+  onBinaryMessage(async (ws, buf) => {
+    const peerId = peerIds.get(ws);
+    if (peerId && activeDeviceSockets.get(peerId) === ws && await userController.isDeviceTrusted(peerId)) {
+      await handleBinaryPacket(ws, buf).catch(error => console.warn('[P2P]', error));
+    }
+  });
+  const peerServer = startWebSocketServer(0);
+  peerServer?.once("listening", () => {
+    const address = peerServer.address();
+    if (address && typeof address === "object") {
+      const stopDiscovery = Discovery(myDeviceId, address.port);
+      peerServer.once("close", stopDiscovery);
+    }
+  });
 
   // Регистрация хендлеров для UI
   registerChatHandlers(chatController);
@@ -82,7 +103,12 @@ export async function startApp() {
   notificationService.sendStartupNotification().catch(() => {});
 
   // Регистрация действия app:me для фронтенда
-  appServer.register("app:me", async () => {
+  appServer.register("app:me", async (data?: { name?: string }) => {
+    const name = typeof data?.name === "string" ? data.name.trim().slice(0, 120) : "";
+    if (name && name !== userName) {
+      await db.update(usersTable).set({ name }).where(eq(usersTable.accountId, accountId));
+      userName = name;
+    }
     return {
       deviceId: myDeviceId,
       accountId: accountId,

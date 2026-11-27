@@ -1,8 +1,10 @@
 <!-- src/components/ChatHome/layout/LayoutMain.vue -->
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ViewModeSelector, { type ViewMode } from './ViewModeSelector.vue'
 import ChatView from './ChatView.vue'
+import { workspaceNavigation } from './workspaceNavigation'
+import TypedChatView from './TypedChatView.vue'
 import NodeGraphView from '../graph/NodeGraphView.vue'
 import InfiniteCanvasView from '../canvas/InfiniteCanvasView.vue'
 import { useNodeStore } from '@/stores/node'
@@ -11,7 +13,23 @@ import { Puzzle, Info } from 'lucide-vue-next'
 
 const viewMode = ref<ViewMode>('chat')
 const nodeStore = useNodeStore()
+const configuring = ref(false)
+const activeChat = computed(() =>
+  nodeStore.nodes.find((node) => node.id === nodeStore.activeChatId && node.type === "chat"),
+)
+const chatType = computed(() => {
+  const saved = activeChat.value?.metaDate.chat?.chatType
+  const table = activeChat.value?.metaDate.chat?.workspace?.table
+  if (saved === "table" && !table?.rows.length) return "constructor"
+  return saved === "design" ? "constructor" : saved ?? "standard"
+})
 
+watch(() => nodeStore.activeChatId, () => { configuring.value = false })
+watch(workspaceNavigation, (request) => {
+  if (!request || request.chatId !== nodeStore.activeChatId) return
+  viewMode.value = 'chat'
+  configuring.value = request.action === 'code' && chatType.value !== 'constructor'
+})
 const openChatFromVisualView = (chatId: string) => {
   nodeStore.selectChat(chatId)
   viewMode.value = 'chat'
@@ -66,7 +84,17 @@ const goToPluginPage = () => {
     </div>
 
     <!-- Режимы отображения -->
-    <ChatView v-if="viewMode === 'chat'" />
+    <template v-if="viewMode === 'chat'">
+      <TypedChatView
+        v-if="activeChat && configuring" :key="activeChat.id" :chat="activeChat" chat-type="constructor" @finished="configuring = false" />
+      <TypedChatView v-else-if="activeChat && chatType !== 'standard'"
+        :key="`${activeChat.id}:${chatType}`"
+        :chat="activeChat"
+        :chat-type="chatType"
+      />
+      <ChatView v-else />
+      <button v-if="activeChat && !configuring && chatType !== 'constructor'" class="absolute bottom-1 left-4 z-20 rounded-lg bg-(--menu-bg) px-3 py-1 text-xs text-on-surface" @click="configuring = true">Настроить экран</button>
+    </template>
 
     <NodeGraphView
       v-else-if="viewMode === 'graph'"

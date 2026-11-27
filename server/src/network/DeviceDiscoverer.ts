@@ -5,6 +5,11 @@ import { connectToPeer } from './NetworkManager.js'
 const bonjour = new Bonjour()
 const SERVICE_TYPE = 'Mes_Across_local'
 const appVersion = '1.0.0'
+let refreshDiscovery: (() => void) | undefined
+
+export function searchForDevices() {
+	refreshDiscovery?.()
+}
 
 export function Discovery(myDeviceId: string, MY_PORT: number = 3005) {
 	bonjour.publish({
@@ -19,11 +24,13 @@ export function Discovery(myDeviceId: string, MY_PORT: number = 3005) {
 	})
 
 	const browser = bonjour.find({ type: SERVICE_TYPE })
+	refreshDiscovery = () => browser.update()
 
 	browser.on('up', service => {
-		if (service.txt?.deviceId === myDeviceId) return
+		const remoteId = service.txt?.deviceId
+		if (typeof remoteId !== 'string' || myDeviceId >= remoteId) return
 
-		const targetIp = service.addresses?.[0]
+		const targetIp = service.addresses?.find(address => !address.includes(":")) ?? service.addresses?.[0]
 
 		if (!targetIp) {
 			console.log(
@@ -40,7 +47,7 @@ export function Discovery(myDeviceId: string, MY_PORT: number = 3005) {
 		console.log(`Порт: ${targetPort}`)
 		console.log(`Метаданные:`, service.txt)
 
-		connectToPeer(targetIp, targetPort, myDeviceId)
+		connectToPeer(targetIp, targetPort)
 	})
 
 	browser.on('down', service => {
@@ -48,6 +55,7 @@ export function Discovery(myDeviceId: string, MY_PORT: number = 3005) {
 	})
 
 	return () => {
+		refreshDiscovery = undefined
 		bonjour.unpublishAll()
 		bonjour.destroy()
 	}

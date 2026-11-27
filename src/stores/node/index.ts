@@ -28,8 +28,17 @@ export const useNodeStore = defineStore('node', () => {
 		await fetchNodes();
 	});
 
+	api.on("chat:updated", ({ id, updates }) => {
+		const node = nodes.value.find(item => item.id === String(id))
+		if (!node) return
+		if (typeof updates.name === "string") node.label = updates.name
+		if (updates.metadata && typeof updates.metadata === "object") {
+			node.metaDate = { ...node.metaDate, ...updates.metadata }
+		}
+	})
+
 	// --- ACTIONS ---
-	const fetchNodes = async () => {
+	async function fetchNodes() {
 		try {
 			const serverNodes = await api.request('chat:load')
 			if (Array.isArray(serverNodes) && serverNodes.length > 0) {
@@ -90,7 +99,8 @@ export const useNodeStore = defineStore('node', () => {
 					? { folder: { collapsed: false } }
 					: {
 							chat: {
-								avatarUrl: '',
+								chatType: 'constructor',
+                                avatarUrl: '',
 								unreadCount: 0,
 								lastMessagePreview: 'Нет сообщений'
 							}

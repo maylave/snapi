@@ -180,3 +180,38 @@ snapi.events.off('data:changed', onUpdate);
 ```javascript
 snapi.events.emit('data:changed', { id: 1 });
 ```
+
+
+## Типы чатов в API приложения
+
+Плагины, подключённые через `coreApi`, могут добавить вариант в меню «Тип чата».
+
+```typescript
+import { coreApi } from "@/services/plugins/api";
+import ShiftLogView from "./ShiftLogView.vue";
+
+export function activate() {
+  coreApi.chatTypes.register({
+    id: "example.shift-log",
+    label: "Журнал смен",
+    component: ShiftLogView,
+  });
+}
+
+export function deactivate() {
+  coreApi.chatTypes.unregister("example.shift-log");
+}
+```
+
+Используйте уникальный постоянный ID из строчных латинских букв, цифр, точек,
+дефисов и подчёркиваний. ID должен начинаться с буквы или цифры. Повторная
+регистрация ID и попытка заменить встроенный тип вызывают ошибку.
+Snapi сохраняет ID в настройках чата. Если плагин отключить, сохранённый тип
+остаётся виден как недоступный. После повторной регистрации возвращается его название.
+Параметр `component` принимает Vue-компонент. Snapi открывает его во вкладке «Пространство»
+и передаёт строковые props `chatId` и `chatLabel`. Вкладка «Сообщения» открывает
+переписку чата. Если компонент опущен или плагин отключён, открывается обычный чат.
+
+## Блоки конструктора
+
+Регистрируйте компонент через `coreApi.workspaceBlocks.register({ id, label, component })`. Он появится в меню добавления блоков. Компонент получает `chatId`, `blockId` и `modelValue`. Событие `update:modelValue` передаёт JSON-совместимые данные блока для сохранения кнопкой «Сохранить». При отключении вызовите `coreApi.workspaceBlocks.unregister(id)`.

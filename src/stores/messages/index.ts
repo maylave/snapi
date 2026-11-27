@@ -68,7 +68,7 @@ export const useMessagesStore = defineStore('messages', () => {
 	let mePromise: Promise<void> | null = null
 	const ensureMe = () =>
 		(mePromise ??= api
-			.request('app:me')
+			.request('app:me', { name: localStorage.getItem('snapi_user_name') ?? undefined })
 			.then(me => {
 				myDeviceId.value = me.deviceId
 			})

@@ -1,6 +1,9 @@
 // src/Settings/device.ts
 import type { SettingDefinition } from "@/types/settings";
 import UiToggle from "@/components/ui/UiToggle.vue";
+import UiInput from "@/components/ui/UiInput.vue";
+import UiSelect from "@/components/ui/UiSelect.vue";
+import DeviceSettingsList from "@/components/modals/settings/DeviceSettingsList.vue";
 import UiSlider from "@/components/ui/UiSlider.vue";
 import { RefreshCw, Link2 } from "lucide-vue-next";
 import { api } from "@/api/client";
@@ -16,6 +19,7 @@ export const deviceSettings: SettingDefinition[] = [
     label: "Тип устройства",
     description: "Определяется автоматически по платформе и окружению",
     type: "select",
+    component: UiSelect,
     defaultValue: "pc",
     category: "device",
     group: "Это устройство",
@@ -34,6 +38,7 @@ export const deviceSettings: SettingDefinition[] = [
     defaultValue: "",
     category: "device",
     group: "Это устройство",
+    component: UiInput,
     placeholder: "Например, Work-PC",
   },
 
@@ -75,7 +80,7 @@ export const deviceSettings: SettingDefinition[] = [
     defaultValue: false,
     category: "device",
     group: "Другие устройства и синхронизация",
-    // component: DeviceListComponent,
+    component: DeviceSettingsList,
     actions: [
       {
         label: "Найти устройства",

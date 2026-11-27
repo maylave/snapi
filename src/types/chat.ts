@@ -1,4 +1,4 @@
-// src/types/chat.ts
+import type { ChatTable, WorkspaceBlock } from "./chatWorkspace";
 export type TypeNode = 'folder' | 'chat'
 
 export interface BaseMeta {
@@ -16,6 +16,8 @@ export interface FolderMeta {
 }
 
 export interface ChatMeta {
+	chatType?: string
+	workspace?: { data?: Record<string, unknown>; source?: string; table?: ChatTable; blocks?: WorkspaceBlock[] }
 	avatarUrl: string
 	/** id иконки из справочника, например "graduation-cap" */
 	icon?: string

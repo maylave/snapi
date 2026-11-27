@@ -1,4 +1,5 @@
 // src/api/deviceHandlers.ts
+import { searchForDevices } from "../network/DeviceDiscoverer.js";
 import { appServer } from "./AppServer.js";
 import { UserController } from "../controllers/UserController.js";
 import { connectToPeer, broadcastText } from "../network/NetworkManager.js";
@@ -22,6 +23,7 @@ export function getDeviceTransferConfig(): DeviceTransferConfig {
 }
 
 export function registerDeviceHandlers(userController: UserController) {
+  appServer.register("device:list", () => userController.listDevices());
   appServer.register("device:approve", async (data) => {
     await userController.approveDevice(data.deviceId);
     return { success: true };
@@ -33,7 +35,7 @@ export function registerDeviceHandlers(userController: UserController) {
   });
 
   appServer.register("device:discover", async () => {
-    broadcastText({ type: "DISCOVERY_PING" });
+    searchForDevices();
     return { success: true };
   });
 

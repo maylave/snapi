@@ -4,6 +4,58 @@ use std::process::Command;
 use std::time::Duration;
 use tauri::Manager;
 
+fn workspace_templates_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let root = if cfg!(debug_assertions) {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
+    } else {
+        app.path().app_data_dir().map_err(|error| error.to_string())?
+    };
+    Ok(root.join("workspace-templates"))
+}
+
+#[tauri::command]
+fn list_workspace_templates(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let dir = workspace_templates_dir(&app)?;
+    if !dir.exists() { return Ok(Vec::new()); }
+    let mut names = Vec::new();
+    for entry in std::fs::read_dir(dir).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        if !entry.file_type().map_err(|error| error.to_string())?.is_file() { continue; }
+        if let Some(name) = entry.file_name().to_str().and_then(|name| name.strip_suffix(".ts")) {
+            if valid_template_name(name) { names.push(name.to_string()); }
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+fn valid_template_name(name: &str) -> bool {
+    !name.is_empty() && name.chars().count() <= 80 &&
+        name.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_'))
+}
+
+#[tauri::command]
+fn workspace_template(
+    app: tauri::AppHandle,
+    name: String,
+    source: Option<String>,
+) -> Result<String, String> {
+    if !valid_template_name(&name) { return Err("Invalid template name".into()); }
+    let dir = workspace_templates_dir(&app)?;
+    let file = dir.join(format!("{name}.ts"));
+    if let Ok(metadata) = std::fs::symlink_metadata(&file) {
+        if !metadata.is_file() || metadata.file_type().is_symlink() {
+            return Err("Invalid template file".into());
+        }
+    }
+    if let Some(source) = source {
+        std::fs::create_dir_all(dir).map_err(|error| error.to_string())?;
+        std::fs::write(file, &source).map_err(|error| error.to_string())?;
+        return Ok(source);
+    }
+    std::fs::read_to_string(file).map_err(|error| error.to_string())
+}
+
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
@@ -282,6 +334,8 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            list_workspace_templates,
+            workspace_template,
             greet,
             get_cli_notification,
             get_server_port,

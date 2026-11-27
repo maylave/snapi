@@ -44,8 +44,8 @@ export interface ServerMessage {
 
 export interface ApiActions {
   "app:me": {
-    req: void;
-    res: { deviceId: string; accountId: string; userName: string };
+    req: { name?: string } | void;
+    res: { deviceId: string; accountId: string; name: string };
   };
 
   "chat:load": { req: void; res: ChatNode[] };

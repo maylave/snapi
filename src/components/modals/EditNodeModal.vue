@@ -89,10 +89,11 @@ const save = async () => {
   const metaDate = JSON.parse(JSON.stringify(node.metaDate));
   if (isFolder) {
     metaDate.folder = { ...metaDate.folder, color: color.value, icon: icon.value || "folder" };
-  } else if (mode.value === "icon") {
-    metaDate.chat = { ...metaDate.chat, icon: icon.value, iconColor: color.value, avatarUrl: "" };
   } else {
-    metaDate.chat = { ...metaDate.chat, icon: "", avatarUrl: avatarUrl.value };
+    const appearance = mode.value === "icon"
+      ? { icon: icon.value, iconColor: color.value, avatarUrl: "" }
+      : { icon: "", avatarUrl: avatarUrl.value };
+    metaDate.chat = { ...metaDate.chat, ...appearance };
   }
 
   try {
@@ -109,7 +110,7 @@ const save = async () => {
 
 <template>
   <form
-    class="w-[420px] max-w-[90vw] rounded-2xl border border-(--menu-border) bg-(--menu-bg) p-4 text-white shadow-2xl"
+    class="w-[420px] max-w-[90vw] max-h-[90vh] overflow-y-auto rounded-2xl border border-(--menu-border) bg-(--menu-bg) p-4 text-white shadow-2xl"
     @submit.prevent="save"
   >
     <div class="mb-4 flex items-center justify-between">
@@ -147,6 +148,7 @@ const save = async () => {
         />
       </div>
     </div>
+
 
     <!-- Вкладки (только у чата) -->
     <div v-if="!isFolder" class="mb-3 flex gap-1 rounded-lg bg-black/20 p-1 text-xs">

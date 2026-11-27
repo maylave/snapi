@@ -6,11 +6,11 @@ export const activeDeviceSockets = new Map<string, WebSocket>()
 
 const incomingStreams = new Map<string, Readable>()
 
-let onTextCallback: ((ws: WebSocket, message: any) => void) | null = null
+let onTextCallback: ((ws: WebSocket, message: any, address: string) => void) | null = null
 let onBinaryCallback: ((ws: WebSocket, data: Buffer) => void) | null = null
 let onConnectionCallback: ((ws: WebSocket) => void) | null = null
 
-export function onTextMessage(callback: (ws: WebSocket, message: any) => void) {
+export function onTextMessage(callback: (ws: WebSocket, message: any, address: string) => void) {
 	onTextCallback = callback
 }
 
@@ -27,7 +27,7 @@ export function onConnection(callback: (ws: WebSocket) => void) {
 export function startWebSocketServer(port: number) {
 	try {
 		const wss = new WebSocketServer({ port })
-		wss.on('connection', ws => setupPeerEvents(ws))
+		wss.on('connection', (ws, request) => setupPeerEvents(ws, request.socket.remoteAddress ?? ''))
 		wss.on('error', (err: any) => {
 			console.warn(`[NetworkManager] P2P сервер (порт ${port}) предупреждение:`, err.message)
 		})
@@ -39,14 +39,15 @@ export function startWebSocketServer(port: number) {
 }
 
 export function connectToPeer(ip: string, port: number) {
-	const ws = new WebSocket(`ws://${ip}:${port}`)
-	ws.on('open', () => setupPeerEvents(ws))
+	const ws = new WebSocket(`ws://${ip.includes(':') ? `[${ip}]` : ip}:${port}`)
+	ws.on('open', () => setupPeerEvents(ws, ip))
 	ws.on('error', err =>
 		console.error(`[NetworkManager] Ошибка соединения:`, err)
 	)
 }
 
-function setupPeerEvents(ws: WebSocket) {
+function setupPeerEvents(ws: WebSocket, address: string) {
+	ws.on('error', error => console.warn("[P2P]", error.message))
 	activePeers.add(ws)
 	if (onConnectionCallback) onConnectionCallback(ws)
 
@@ -57,15 +58,12 @@ function setupPeerEvents(ws: WebSocket) {
 			return
 		}
 
-		const message = JSON.parse(data.toString())
-
-		// Привязываем deviceId к сокету при авторизации
-		if (message.type === 'AUTH' && message.deviceId) {
-			activeDeviceSockets.set(message.deviceId, ws)
-			;(ws as any).deviceId = message.deviceId
+		try {
+			const message = JSON.parse(data.toString())
+			if (message && typeof message === 'object') onTextCallback?.(ws, message, address)
+		} catch {
+			console.warn('[P2P] Некорректный JSON')
 		}
-
-		if (onTextCallback) onTextCallback(ws, message)
 	})
 
 	ws.on('close', () => {
