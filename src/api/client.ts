@@ -52,6 +52,18 @@ class ApiClient {
       }
     } catch {}
 
+    if (import.meta.env.DEV) {
+      try {
+        const response = await fetch("/__snapi/port");
+        if (response.ok) {
+          const {port} = await response.json();
+          if (Number.isInteger(port) && port > 0 && port <= 65535) {
+            this.setPort(port, false);
+            return port;
+          }
+        }
+      } catch {}
+    }
     // 2. Проверяем сохраненный пользователем порт
     try {
       const saved = localStorage.getItem("snapi_custom_port");

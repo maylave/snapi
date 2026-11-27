@@ -9,6 +9,7 @@ import {
   type ChatMenuContext,
 } from "@/config/contextMenu/ChatContext";
 import NodeItem, { type NodeContextMenuPayload } from "./NodeItem.vue";
+import { pluginState, chooseView } from "@/services/plugins/packs";
 import { workspaceNavigation } from "../layout/workspaceNavigation";
 import { useModalStore } from "@/stores/appModal";
 const nodeStore = useNodeStore();
@@ -105,7 +106,14 @@ const onNodeContextMenu = (p: NodeContextMenuPayload) => {
   );
 
   if (context === "node") {
+    for (const pack of pluginState.value.packs.filter(pack => pack.enabled)) {
+      items.unshift({id: pack.id, label: pack.name, action: () => { chooseView(p.node.id, pack.id); void nodeStore.selectChat(p.node.id) }});
+    }
+    if (pluginState.value.views[p.node.id]) items.unshift({id:"standardChat",label:"Открыть переписку",action:()=>{chooseView(p.node.id,""); void nodeStore.selectChat(p.node.id)}});
+  }
+  if (context === "node" && pluginState.value.editor) {
     const open = (action: "code" | "messages" | "workspace") => {
+      chooseView(p.node.id, "");
       void nodeStore.selectChat(p.node.id);
       workspaceNavigation.value = { chatId: p.node.id, action };
     };

@@ -1,0 +1,13 @@
+export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+export interface SnapiUI {
+  storage: {
+    get(key:string):Promise<Json | undefined>;
+    set(key:string,value:Json):Promise<void>;
+    subscribe(key:string,listener:(value:Json | undefined)=>void):()=>void;
+  };
+  input(label:string,placeholder?:string):HTMLInputElement;
+  button(label:string,onClick?:()=>void):HTMLButtonElement;
+  card(title:string,...children:Node[]):HTMLElement;
+  stack(...children:Node[]):HTMLDivElement;
+}
+export type Render = (root:HTMLElement,chat:{label:string},ui:SnapiUI)=>void | Promise<void>;

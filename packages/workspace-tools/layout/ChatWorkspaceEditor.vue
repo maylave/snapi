@@ -3,11 +3,11 @@ import { computed, ref } from "vue";
 import { useNodeStore } from "@/stores/node";
 import type { AppNode } from "@/types/chat";
 import { createChatTable, type ChatTable, type WorkspaceBlock } from "@/types/chatWorkspace";
-import ChatTableEditor from "./ChatTableEditor.vue";
+import ChatTableEditor from "@/components/ChatHome/layout/ChatTableEditor.vue";
 
 import { getWorkspaceBlock, workspaceBlockOptions } from "@/services/plugins/api/chatTypes";
-import ChatInput from "../chat-input/ChatInput.vue";
-import RoomHistory from "../chat-room/RoomHistory.vue";
+import ChatInput from "@/components/ChatHome/chat-input/ChatInput.vue";
+import RoomHistory from "@/components/ChatHome/chat-room/RoomHistory.vue";
 import { useMessagesStore } from "@/stores/messages";
 import type { ChatAttachment } from "@/config/chatInput";
 const cryptoId = () => crypto.randomUUID();

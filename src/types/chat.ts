@@ -17,6 +17,7 @@ export interface FolderMeta {
 
 export interface ChatMeta {
 	chatType?: string
+  packData?: Record<string, Record<string, unknown>>
 	workspace?: { data?: Record<string, unknown>; source?: string; table?: ChatTable; blocks?: WorkspaceBlock[] }
 	avatarUrl: string
 	/** id иконки из справочника, например "graduation-cap" */

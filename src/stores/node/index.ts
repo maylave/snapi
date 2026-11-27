@@ -99,7 +99,7 @@ export const useNodeStore = defineStore('node', () => {
 					? { folder: { collapsed: false } }
 					: {
 							chat: {
-								chatType: 'constructor',
+								chatType: 'standard',
                                 avatarUrl: '',
 								unreadCount: 0,
 								lastMessagePreview: 'Нет сообщений'

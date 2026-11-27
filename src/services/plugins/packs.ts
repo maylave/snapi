@@ -1,0 +1,31 @@
+import { shallowRef } from "vue";
+
+export interface Pack { apiVersion: 1; id: string; name: string; source: string }
+interface State { packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
+const key = "snapi.plugin-library.v1";
+export function parsePack(value: unknown): Pack {
+  const p = value as Partial<Pack> | null;
+  if (p?.apiVersion !== 1 || typeof p.id !== "string" || !/^[a-z][a-z0-9.-]{1,63}$/.test(p.id)
+    || typeof p.name !== "string" || !p.name.trim() || typeof p.source !== "string" || !p.source.trim())
+    throw Error("Проверьте id, name, source и apiVersion пакета.");
+  return {apiVersion: 1, id:p.id, name:p.name.trim(), source:p.source};
+}
+function read(): State {
+  const raw = localStorage.getItem(key);
+  if (!raw) return {editor:false, packs:[], views:{}};
+  const data = JSON.parse(raw);
+  return {editor:data.editor === true, views:data.views ?? {}, packs:data.packs.map((p: Pack & {enabled:boolean}) => ({...parsePack(p),enabled:p.enabled === true}))};
+}
+export const pluginState = shallowRef(read());
+export function commitPlugins(patch: Partial<State>) {
+  const next = {...pluginState.value,...patch};
+  localStorage.setItem(key, JSON.stringify(next));
+  pluginState.value = next;
+}
+export function installPack(raw: unknown) {
+  const p = parsePack(raw);
+  commitPlugins({packs:[...pluginState.value.packs.filter(item=>item.id !== p.id),{...p,enabled:true}]});
+}
+export function chooseView(chatId: string, id: string) {
+  commitPlugins({views:{...pluginState.value.views,[chatId]:id}});
+}

@@ -56,13 +56,6 @@ const registerNativeHotkeys = () => {
 		callback: () => modal.toggle('settings')
 	})
 
-	globalHotkeyRegistry.register({
-		action: 'toggle_editor',
-		label: 'Открыть / скрыть редактор заметок',
-		key: 'e',
-		alt: true,
-		callback: () => modal.toggle('Editor')
-	})
 
 	globalHotkeyRegistry.register({
 		action: 'close_modal',

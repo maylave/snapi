@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref, watch, computed } from "vue";
-import { invoke } from "@tauri-apps/api/core";
+import { listTemplates, readTemplate, saveTemplate } from "../templates";
 import UiDropdown from "@/components/ui/UiDropdown.vue";
 import type { AppNode } from "@/types/chat";
-import { workspaceNavigation } from "./workspaceNavigation";
+import { workspaceNavigation } from "@/components/ChatHome/layout/workspaceNavigation";
 import { useNodeStore } from "@/stores/node";
 
 const props = defineProps<{ chat: AppNode }>();
@@ -30,14 +30,14 @@ const templateOptions = computed(() => [
 ]);
 
 async function refreshTemplates() {
-  try { templates.value = await invoke<string[]>("list_workspace_templates"); }
+  try { templates.value = await listTemplates(); }
   catch (e) { templateError.value = String(e); }
 }
 
 async function openTemplate(name: string) {
   if (!name) return;
   try {
-    const code = await invoke<string>("workspace_template", { name });
+    const code = await readTemplate(name);
     edit();
     draft.value = code;
     templateError.value = "";
@@ -102,7 +102,7 @@ async function save() {
   try {
     await storageQueue;
     const name = templateName.value.trim();
-    await invoke("workspace_template", { name, source: draft.value });
+    await saveTemplate(name, draft.value);
     const meta = props.chat.metaDate;
     const workspace = meta.chat?.workspace;
     await store.updateNode(props.chat.id, {

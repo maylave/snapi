@@ -2,11 +2,11 @@
 import { computed, ref, watch } from "vue";
 import { getPluginChatView } from "@/services/plugins/api/chatTypes";
 import type { AppNode } from "@/types/chat";
-import ChatView from "./ChatView.vue";
+import ChatView from "@/components/ChatHome/layout/ChatView.vue";
 import ChatWorkspaceEditor from "./ChatWorkspaceEditor.vue";
 import CodeWorkspace from "./CodeWorkspace.vue";
-import { workspaceNavigation } from "./workspaceNavigation";
-import RoomHeader from "../chat-room/RoomHeader.vue";
+import { workspaceNavigation } from "@/components/ChatHome/layout/workspaceNavigation";
+import RoomHeader from "@/components/ChatHome/chat-room/RoomHeader.vue";
 
 defineEmits<{ finished: [] }>();
 const props = defineProps<{ chat: AppNode; chatType: string }>();

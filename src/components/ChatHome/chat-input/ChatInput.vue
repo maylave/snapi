@@ -553,6 +553,7 @@ const onPanelConfirm = (payload: any) => {
 
         <button
           type="button"
+          v-if="modal.hasModal('Editor')"
           title="Развернуть в редактор заметок"
           class="mb-0.5 flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-white/5 text-white/50 hover:bg-white/10 hover:text-white transition-all duration-200"
           @click="modal.toggle('Editor')"

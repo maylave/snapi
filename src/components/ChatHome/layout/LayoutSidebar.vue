@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+
 import { Settings as SettingsIcon, Puzzle } from "lucide-vue-next";
 import Search from "../sidebar/Search.vue";
 import ChatList from "../chat-list/ChatList.vue";
 import { useAppStore } from "@/stores/appLayout"; 
 import { useModalStore } from "@/stores/appModal";
 
-const router = useRouter();
+
 const appStore = useAppStore();
 const modalStore = useModalStore();
 const searchQuery = ref("");
@@ -29,7 +29,7 @@ const searchQuery = ref("");
           <Search v-model="searchQuery" class="w-full" />
         </div>
 
-        <!-- Кнопка перехода в маркетплейс плагинов и тем -->
+        <RouterLink to="/plugin" title="Плагины" aria-label="Плагины" class="shrink-0 rounded-full p-2 text-on-surface"><Puzzle class="w-4 h-4"/></RouterLink>
        
         
         <!-- Кнопка открытия настроек -->
