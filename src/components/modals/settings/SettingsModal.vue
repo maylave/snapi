@@ -3,6 +3,10 @@
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import { useAppStore } from "@/stores/appLayout";
 import { useModalStore } from "@/stores/appModal";
+import {extensions,enabled} from "@/services/plugins/catalog";
+import {pluginState,commitPlugins} from "@/services/plugins/packs";
+const groups=computed(()=>extensions.value.filter(p=>enabled(p)&&p.settings?.length));
+function setPreference(key:string,event:Event){commitPlugins({preferences:{...pluginState.value.preferences,[key]:(event.target as HTMLInputElement).checked}})}
 import SettingsSidebar from "./SettingsSidebar.vue";
 import SettingsContent from "./SettingsContent.vue";
 import { SETTINGS_MENU_ITEMS } from "@/config/settingsMenu";
@@ -65,6 +69,7 @@ watch(
             style="background-color: color-mix(in srgb, var(--color-surface-container-high) var(--transparent-settings), transparent);"
           >
             <SettingsContent :active-tab="activeTab" />
+            <template v-if="activeTab==='appearance'"><section v-for="p in groups" :key="p.id" class="m-5 rounded-xl border border-(--menu-border) p-4"><h3>{{p.name}}</h3><label v-for="setting in p.settings" :key="setting.key" class="flex justify-between py-2">{{setting.label}}<input type="checkbox" :checked="pluginState.preferences?.[p.id+'/'+setting.key] ?? setting.default" @change="setPreference(p.id+'/'+setting.key,$event)"></label></section></template>
           </main>
         </div>
       </div>

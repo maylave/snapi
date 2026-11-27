@@ -1,0 +1,1 @@
+export default {id:"snapi.editor", name:"Редактор экранов", description:"Собирайте экраны из готового кода и сохраняйте свои шаблоны.", layout:()=>import("./layout/LayoutMain.vue"), settings:[{key:"glass",label:"Жидкое стекло",default:true}]};

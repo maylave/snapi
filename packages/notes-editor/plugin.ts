@@ -1,0 +1,1 @@
+export default {id:"snapi.notes",name:"Редактор заметок",description:"Разверните поле сообщения, чтобы написать длинную заметку.",modal:{id:"Editor",load:()=>import("../workspace-tools/EditorModal.vue"),action:"toggle_editor",key:"e"}};

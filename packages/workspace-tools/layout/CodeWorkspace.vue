@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {pluginState} from "@/services/plugins/packs";
 import { onMounted, onUnmounted, ref, watch, computed } from "vue";
 import { listTemplates, readTemplate, saveTemplate } from "../templates";
 import UiDropdown from "@/components/ui/UiDropdown.vue";
@@ -201,7 +202,7 @@ onUnmounted(() => window.removeEventListener("message", receive));
 </script>
 <template>
   <Teleport to="body" :disabled="!fullscreen">
-    <section class="workspace-screen" :class="{ expanded: fullscreen }">
+    <section class="workspace-screen" :class="{ expanded: fullscreen, glass: pluginState.preferences?.['snapi.editor/glass'] ?? true }">
       <header>
         <strong>{{ chat.label }}</strong>
         <span v-if="stage === 'code'">Код интерфейса</span>
@@ -239,7 +240,7 @@ onUnmounted(() => window.removeEventListener("message", receive));
 </template>
 <style scoped>
 .workspace-screen{display:flex;flex-direction:column;width:100%;height:100%;min-height:0;background:var(--color-surface-container);color:var(--color-on-surface)}
-.expanded{position:fixed;inset:0;z-index:9999}
+.workspace-screen.glass{background:linear-gradient(125deg,color-mix(in srgb,var(--color-accent) 11%,transparent),transparent 45%),color-mix(in srgb,var(--color-surface-container) 72%,transparent);backdrop-filter:blur(28px) saturate(1.3);border:1px solid var(--menu-border);box-shadow:inset 0 1px 0 color-mix(in srgb,var(--color-on-surface) 18%,transparent)}.glass textarea{background:color-mix(in srgb,var(--color-background) 60%,transparent)}.expanded{position:fixed;inset:0;z-index:9999}
 header,nav{display:flex;align-items:center;gap:.75rem}header{padding:1rem;border-bottom:1px solid var(--menu-border);flex-wrap:wrap}nav{margin-left:auto}header span{color:var(--menu-text-muted)}
 button{padding:.5rem .8rem;border-radius:.65rem;background:var(--menu-hover);cursor:pointer}button:hover{background:var(--dropdown-trigger-bg-hover, var(--menu-hover))}.primary{background:var(--color-accent)}.primary:hover{background:var(--color-accent-hover)}
 .choices{margin:auto;display:flex;flex-wrap:wrap;justify-content:center;gap:.75rem}.choices h1{width:100%;text-align:center;font-size:1.5rem;margin-bottom:.5rem}

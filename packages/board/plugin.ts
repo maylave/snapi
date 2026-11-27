@@ -1,0 +1,1 @@
+export default {id:"snapi.board",name:"Доска чатов",description:"Размещайте чаты на свободном пространстве доски.",view:()=>import("@/components/ChatHome/canvas/InfiniteCanvasView.vue")};

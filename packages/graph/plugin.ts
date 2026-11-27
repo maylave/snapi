@@ -1,0 +1,1 @@
+export default {id:"snapi.graph",name:"Граф чатов",description:"Исследуйте связи между папками и чатами на одной карте.",view:()=>import("@/components/ChatHome/graph/NodeGraphView.vue")};

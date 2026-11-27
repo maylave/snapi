@@ -1,3 +1,4 @@
+import {catalog,enabled} from "@/services/plugins/catalog";
 import { globalHotkeyRegistry } from "@/services/plugins/HotkeyRegistry";
 // src/config/registerModals.ts
 import { useModalStore } from "@/stores/appModal";
@@ -13,15 +14,13 @@ export function registerModals() {
   const store = useModalStore();
 
   store.register({ id: "settings", component: SettingsModal });
-  watch(() => pluginState.value.editor, enabled => {
-    if (enabled) {
-      globalHotkeyRegistry.register({action:"toggle_editor",label:"Открыть редактор заметок",key:"e",alt:true,callback:()=>store.toggle("Editor")});
-      store.register({ id: "Editor", component: defineAsyncComponent(() => import("../../packages/workspace-tools/EditorModal.vue")) });
-    } else {
-      globalHotkeyRegistry.unregister("toggle_editor");
-      store.unregister("Editor");
-    }
-  }, {immediate:true});
+  for(const p of catalog){
+    const modal=p.modal;if(!modal)continue;
+    watch(()=>enabled(p),on=>{
+      if(on){store.register({id:modal.id,component:defineAsyncComponent(modal.load)});globalHotkeyRegistry.register({action:modal.action,label:p.name,key:modal.key,alt:true,callback:()=>store.toggle(modal.id)})}
+      else{globalHotkeyRegistry.unregister(modal.action);store.unregister(modal.id)}
+    },{immediate:true});
+  }
   store.register({ id: "editNode", component: EditNodeModal });
   store.register({ id: "global-search", component: GlobalSearch });
   store.register({ id: "code-modal", component: CodePreview });

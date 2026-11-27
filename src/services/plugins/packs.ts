@@ -1,20 +1,21 @@
 import { shallowRef } from "vue";
 
-export interface Pack { apiVersion: 1; id: string; name: string; description?: string; source: string }
-interface State { packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
+export interface Pack { apiVersion: 1; id: string; name: string; dependencies?: string[]; description?: string; source: string }
+interface State { flags?: Record<string,boolean>; preferences?: Record<string,boolean>; packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
 const key = "snapi.plugin-library.v1";
 export function parsePack(value: unknown): Pack {
   const p = value as Partial<Pack> | null;
   if (p?.apiVersion !== 1 || typeof p.id !== "string" || !/^[a-z][a-z0-9.-]{1,63}$/.test(p.id)
     || typeof p.name !== "string" || !p.name.trim() || typeof p.source !== "string" || !p.source.trim())
     throw Error("Проверьте id, name, source и apiVersion пакета.");
-  return {apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
+  if(p.dependencies !== undefined && (!Array.isArray(p.dependencies)||!p.dependencies.every(d=>typeof d==="string"))) throw Error("Некорректные зависимости");
+  return {dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source};
 }
 function read(): State {
   const raw = localStorage.getItem(key);
   if (!raw) return {editor:false, packs:[], views:{}};
   const data = JSON.parse(raw);
-  return {editor:data.editor === true, views:data.views ?? {}, packs:data.packs.map((p: Pack & {enabled:boolean}) => ({...parsePack(p),enabled:p.enabled === true}))};
+  return {flags:data.flags,preferences:data.preferences,editor:data.editor === true, views:data.views ?? {}, packs:data.packs.map((p: Pack & {enabled:boolean}) => ({...parsePack(p),enabled:p.enabled === true}))};
 }
 export const pluginState = shallowRef(read());
 export function commitPlugins(patch: Partial<State>) {

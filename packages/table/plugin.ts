@@ -1,0 +1,2 @@
+import source from "./screen.ts?raw";
+export default {id:"snapi.table",name:"Таблица",description:"Записывайте названия и значения в таблицу. Исходный код доступен в редакторе.",dependencies:["snapi.editor"],source};

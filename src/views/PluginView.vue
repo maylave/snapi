@@ -2,6 +2,9 @@
 import {computed, ref} from "vue";
 import {ArrowLeft, ArrowUpFromLine, Check, Code2, FileArchive, Package, Puzzle, Search, Trash2, X} from "lucide-vue-next";
 import {pluginState, commitPlugins, chooseView, installPack} from "@/services/plugins/packs";
+import {extensions,enabled,change,catalog} from "@/services/plugins/catalog";
+import {useModalStore} from "@/stores/appModal";
+const modals=useModalStore();
 import {readPack} from "@/services/plugins/importPack";
 import {useRouter} from "vue-router";
 import {useNodeStore} from "@/stores/node";
@@ -12,8 +15,10 @@ const currentChat = computed(() => nodes.nodes.find(n => n.id === nodes.activeCh
 async function openPlugin(id: string | null) {
   if (!currentChat.value) return;
   const chatId = currentChat.value.id;
-  chooseView(chatId, id ?? "");
-  if (!id) workspaceNavigation.value = {chatId, action:"code"};
+  const p=extensions.value.find(p=>p.id===id);
+  if(p?.modal){await router.push("/home");modals.open(p.modal.id);return}
+  chooseView(chatId, p?.layout ? "" : id ?? "");
+  if (p?.layout) workspaceNavigation.value = {chatId, action:"code"};
   await router.push("/home");
 }
 const query = ref("");
@@ -21,10 +26,7 @@ const enabledOnly = ref(false);
 const picker = ref<HTMLInputElement>();
 const status = ref("");
 const working = ref(false);
-const cards = computed(() => [
-  {id:null, name:"Редактор", description:"Создайте свой экран чата. Напишите код, проверьте результат и сохраните его как шаблон.", enabled:pluginState.value.editor},
-  ...pluginState.value.packs.map(p => ({...p, description:p.description || "Интерфейс для ваших чатов. Откройте его из меню чата в левой панели."}))
-]);
+const cards=computed(()=>extensions.value.map(p=>({...p,enabled:enabled(p)})));
 const filtered = computed(() => cards.value.filter(p => (!enabledOnly.value || p.enabled) &&
   (p.name+" "+p.description).toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase())));
 async function importFile(event: Event) {
@@ -34,7 +36,7 @@ async function importFile(event: Event) {
   working.value = true;
   try {
     const pack = await readPack(file);
-    installPack(pack);
+    change(pack.id,true,pack);
     query.value = ""; enabledOnly.value = false;
     status.value = "Плагин «"+pack.name+"» установлен. Выберите его в меню чата.";
   } catch(e){status.value = "Не удалось установить пакет. "+(e instanceof Error ? e.message : String(e))}
@@ -42,15 +44,12 @@ async function importFile(event: Event) {
 }
 function toggle(id:string|null, enabled:boolean) {
   try {
-    if (id === null) commitPlugins({editor:!enabled});
-    else commitPlugins({packs:pluginState.value.packs.map(p=>p.id===id?{...p,enabled:!enabled}:p)});
-    status.value = enabled ? "Плагин выключен." : id === null
-      ? "Редактор включён. Нажмите правой кнопкой на чат и выберите «Редактировать в конструкторе»."
-      : "Плагин включён. Выберите его в меню чата.";
+    change(id!,!enabled);
+    status.value=enabled?"Плагин выключен.":"Плагин включён вместе с необходимыми расширениями.";
   } catch(e){status.value=String(e)}
 }
 function remove(id:string) {
-  try { commitPlugins({packs:pluginState.value.packs.filter(p=>p.id!==id)}); status.value="Пакет удалён. Данные чатов сохранены."; }
+  try { change(id,false); commitPlugins({packs:pluginState.value.packs.filter(p=>p.id!==id)}); status.value="Пакет удалён. Данные чатов сохранены."; }
   catch(e){status.value=String(e)}
 }
 </script>
@@ -68,9 +67,9 @@ function remove(id:string) {
   <p v-if="status" role="status" class="notice">{{status}} <button aria-label="Закрыть сообщение" @click="status=''"><X :size="16"/></button></p>
   <section v-if="filtered.length" class="gridlist" aria-label="Каталог плагинов">
     <article v-for="p in filtered" :key="p.id ?? 'editor'" class="card">
-      <div class="art" :class="{external:p.id}"><div class="gridpaper"></div><div class="glyph"><component :is="p.id?Package:Code2" :size="33"/></div></div>
+      <div class="art" :class="{external:p.id}"><div class="gridpaper"></div><div class="glyph"><component :is="p.layout?Code2:Package" :size="33"/></div></div>
       <div class="content"><div class="heading"><h2>{{p.name}}</h2><span v-if="p.enabled" class="active"><Check :size="13"/> Включён</span></div>
-        <p>{{p.description}}</p><footer><button v-if="p.enabled && currentChat" class="switch" @click="openPlugin(p.id)">Открыть в чате</button><button :class="p.enabled && currentChat ? 'secondary' : 'switch'" @click="toggle(p.id,p.enabled)">{{p.enabled?'Выключить':'Включить'}}</button><button v-if="p.id" class="delete" :aria-label="'Удалить '+p.name" title="Удалить пакет" @click="remove(p.id)"><Trash2 :size="17"/></button></footer>
+        <p>{{p.description}}</p><small v-if="p.dependencies?.length">Требуется {{p.dependencies.map(id=>extensions.find(item=>item.id===id)?.name ?? id).join(", ")}}</small><footer><button v-if="p.enabled && currentChat" class="switch" @click="openPlugin(p.id)">Открыть в чате</button><button :class="p.enabled && currentChat ? 'secondary' : 'switch'" @click="toggle(p.id,p.enabled)">{{p.enabled?'Выключить':'Включить'}}</button><button v-if="!catalog.some(c=>c.id===p.id)" class="delete" :aria-label="'Удалить '+p.name" title="Удалить пакет" @click="remove(p.id)"><Trash2 :size="17"/></button></footer>
       </div>
     </article>
   </section>
