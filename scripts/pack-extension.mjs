@@ -6,7 +6,7 @@ if(!folder || !output) throw Error("Usage: node scripts/pack-extension.mjs <fold
 const manifest=await readFile(resolve(folder,"manifest.json"));
 const {entry,scripts=[]}=JSON.parse(manifest);
 const files={"manifest.json":manifest};
-for(const name of [...scripts,entry]){
+for(const name of [...scripts,...(entry?[entry]:[])]){
   const path=resolve(folder,name);
   if(relative(folder,path).startsWith("..") || isAbsolute(relative(folder,path))) throw Error("Invalid script path");
   files[name]=await readFile(path);

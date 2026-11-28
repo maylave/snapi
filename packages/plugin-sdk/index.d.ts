@@ -9,6 +9,8 @@ export interface SnapiUI {
   input(label:string,placeholder?:string):HTMLInputElement;
   button(label:string,onClick?:()=>void):HTMLButtonElement;
   card(title:string,...children:Node[]):HTMLElement;
+  toolbar(...children:Node[]):HTMLDivElement;
+  badge(text:string):HTMLSpanElement;
   stack(...children:Node[]):HTMLDivElement;
 }
 export type Render = (root:HTMLElement,chat:{label:string},ui:SnapiUI)=>void | Promise<void>;

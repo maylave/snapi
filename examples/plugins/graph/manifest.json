@@ -1,0 +1,7 @@
+{
+  "apiVersion": 1,
+  "id": "snapi.graph",
+  "name": "Граф чатов",
+  "description": "Исследуйте связи между папками и чатами на одной карте.",
+  "capability": "snapi.graph"
+}

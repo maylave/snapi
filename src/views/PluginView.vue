@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import {computed, ref} from "vue";
+import {computed, onMounted, ref} from "vue";
 import {ArrowLeft, ArrowUpFromLine, Check, Code2, FileArchive, Package, Puzzle, Search, Trash2, X} from "lucide-vue-next";
-import {pluginState, commitPlugins, chooseView, installPack} from "@/services/plugins/packs";
-import {extensions,enabled,change,catalog} from "@/services/plugins/catalog";
+import {pluginState, commitPlugins, chooseView} from "@/services/plugins/packs";
+import {extensions,enabled,change} from "@/services/plugins/catalog";
 import {useModalStore} from "@/stores/appModal";
 const modals=useModalStore();
 import {readPack} from "@/services/plugins/importPack";
@@ -26,15 +26,14 @@ const enabledOnly = ref(false);
 const picker = ref<HTMLInputElement>();
 const status = ref("");
 const working = ref(false);
-const manifests=import.meta.glob<{id:string;name:string;description?:string}>("../../examples/plugins/*/manifest.json",{eager:true,import:"default"});
-const downloads=Object.entries(manifests).map(([path,p])=>({...p,url:import.meta.env.BASE_URL+"packs/"+path.split("/").at(-2)+".zip"}));
-const available=computed(()=>downloads.filter(p=>!enabledOnly.value && !extensions.value.some(e=>e.id===p.id) && p.name.toLowerCase().includes(query.value.trim().toLowerCase())));
+import {downloads,refreshCatalog,installWithDependencies,fetchPack} from "@/services/plugins/distribution";
+onMounted(()=>refreshCatalog().catch(e=>{status.value=String(e)}));
+const available=computed(()=>downloads.value.filter(p=>!enabledOnly.value && !extensions.value.some(e=>e.id===p.id) && p.name.toLowerCase().includes(query.value.trim().toLowerCase())));
 async function downloadPack(url:string){
   working.value=true;
   try{
-    const response=await fetch(url);if(!response.ok)throw Error("Архив недоступен");
-    const pack=await readPack(new File([await response.blob()],"plugin.zip"));
-    change(pack.id,true,pack);status.value="Установлен плагин «"+pack.name+"»";
+    const pack=await fetchPack(url);
+    await installWithDependencies(pack);status.value="Установлен плагин «"+pack.name+"»";
   }catch(e){status.value=String(e)}finally{working.value=false}
 }
 const cards=computed(()=>extensions.value.map(p=>({...p,enabled:enabled(p)})));
@@ -47,7 +46,7 @@ async function importFile(event: Event) {
   working.value = true;
   try {
     const pack = await readPack(file);
-    change(pack.id,true,pack);
+    await installWithDependencies(pack);
     query.value = ""; enabledOnly.value = false;
     status.value = "Плагин «"+pack.name+"» установлен. Выберите его в меню чата.";
   } catch(e){status.value = "Не удалось установить пакет. "+(e instanceof Error ? e.message : String(e))}
@@ -81,7 +80,7 @@ function remove(id:string) {
     <article v-for="p in filtered" :key="p.id ?? 'editor'" class="card">
       <div class="art" :class="{external:p.id}"><div class="gridpaper"></div><div class="glyph"><component :is="p.layout?Code2:Package" :size="33"/></div></div>
       <div class="content"><div class="heading"><h2>{{p.name}}</h2><span v-if="p.enabled" class="active"><Check :size="13"/> Включён</span></div>
-        <p>{{p.description}}</p><button v-if="downloads.some(d=>d.id===p.id)" class="secondary" :disabled="working" @click="downloadPack(downloads.find(d=>d.id===p.id)!.url)">Обновить из каталога</button><small v-if="p.dependencies?.length">Требуется {{p.dependencies.map(id=>extensions.find(item=>item.id===id)?.name ?? id).join(", ")}}</small><footer><button v-if="p.enabled && currentChat" class="switch" @click="openPlugin(p.id)">Открыть в чате</button><button :class="p.enabled && currentChat ? 'secondary' : 'switch'" @click="toggle(p.id,p.enabled)">{{p.enabled?'Выключить':'Включить'}}</button><button v-if="!catalog.some(c=>c.id===p.id)" class="delete" :aria-label="'Удалить '+p.name" title="Удалить пакет" @click="remove(p.id)"><Trash2 :size="17"/></button></footer>
+        <p>{{p.description}}</p><a v-if="downloads.some(d=>d.id===p.id)" :href="downloads.find(d=>d.id===p.id)!.url" download>Скачать ZIP</a><button v-if="downloads.some(d=>d.id===p.id)" class="secondary" :disabled="working" @click="downloadPack(downloads.find(d=>d.id===p.id)!.url)">Обновить из каталога</button><small v-if="p.dependencies?.length">Требуется {{p.dependencies.map(id=>extensions.find(item=>item.id===id)?.name ?? id).join(", ")}}</small><footer><button v-if="p.enabled && currentChat" class="switch" @click="openPlugin(p.id)">Открыть в чате</button><button :class="p.enabled && currentChat ? 'secondary' : 'switch'" @click="toggle(p.id,p.enabled)">{{p.enabled?'Выключить':'Включить'}}</button><button v-if="pluginState.packs.some(c=>c.id===p.id)" class="delete" :aria-label="'Удалить '+p.name" title="Удалить пакет" @click="remove(p.id)"><Trash2 :size="17"/></button></footer>
       </div>
     </article>
   </section>

@@ -1,0 +1,7 @@
+{
+  "apiVersion": 1,
+  "id": "snapi.notes",
+  "name": "Редактор заметок",
+  "description": "Разверните поле сообщения, чтобы написать длинную заметку.",
+  "capability": "snapi.notes"
+}

@@ -1,5 +1,5 @@
 import {pluginState} from "@/services/plugins/packs";
-const provided=()=>pluginState.value.packs.filter(p=>p.enabled).map(p=>({name:p.name+" · "+p.id,source:p.source}));
+const provided=()=>pluginState.value.packs.filter(p=>p.enabled && p.source).map(p=>({name:p.name+" · "+p.id,source:p.source}));
 import { invoke, isTauri } from "@tauri-apps/api/core";
 
 const prefix = "snapi.workspace-template.";

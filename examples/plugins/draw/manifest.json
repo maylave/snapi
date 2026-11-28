@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "snapi.draw",
+  "name": "Холст для рисования",
+  "description": "Рисуйте линии и передвигайтесь по холсту. Рисунок сохраняется в чате.",
+  "dependencies": [
+    "snapi.editor"
+  ],
+  "entry": "screen.ts"
+}

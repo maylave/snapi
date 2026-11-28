@@ -1,2 +1,0 @@
-import source from "./screen.ts?raw";
-export default {id:"snapi.draw",name:"Холст для рисования",description:"Рисуйте линии и передвигайтесь по холсту. Рисунок сохраняется в чате.",dependencies:["snapi.editor"],source};

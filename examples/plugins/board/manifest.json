@@ -1,0 +1,7 @@
+{
+  "apiVersion": 1,
+  "id": "snapi.board",
+  "name": "Доска чатов",
+  "description": "Размещайте чаты на свободном пространстве доски.",
+  "capability": "snapi.board"
+}

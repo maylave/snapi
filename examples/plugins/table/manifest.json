@@ -1,0 +1,10 @@
+{
+  "apiVersion": 1,
+  "id": "snapi.table",
+  "name": "Таблица",
+  "description": "Записывайте названия и значения в таблицу. Исходный код доступен в редакторе.",
+  "dependencies": [
+    "snapi.editor"
+  ],
+  "entry": "screen.ts"
+}

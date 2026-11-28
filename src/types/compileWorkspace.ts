@@ -1,3 +1,4 @@
+import kitStyle from "../../packages/plugin-sdk/ui.css?raw";
 import ts from "typescript";
 
 export function compileWorkspace(source: string, label: string, theme?: { background: string; foreground: string; accent: string }, settings: Record<string,unknown> = {}): string {
@@ -81,6 +82,14 @@ const ui = {
     card.append(heading, ...children);
     return card;
   },
+  toolbar(...children) {
+    const bar=document.createElement("div");
+    bar.className="snapi-toolbar";bar.append(...children);return bar;
+  },
+  badge(text) {
+    const badge=document.createElement("span");
+    badge.className="snapi-badge";badge.textContent=text;return badge;
+  },
   stack(...children) {
     const stack = document.createElement("div");
     stack.className = "snapi-stack";
@@ -104,5 +113,5 @@ await exports.default(document.getElementById("app"), ${JSON.stringify({label})}
 .snapi-input{min-width:0;background:var(--color-background);color:inherit;border:1px solid color-mix(in srgb,var(--color-on-surface) 35%,transparent)}
 .snapi-button{border:0;background:var(--color-accent);color:var(--color-background);cursor:pointer;font-weight:600}
 .snapi-button:focus-visible,.snapi-input:focus-visible{outline:2px solid var(--color-on-surface);outline-offset:2px}
-</style><main id="app"></main><script type="module" nonce="${nonce}">${script.replace(/<\/script/gi, "<\\/script")}<\/script>`;
+${kitStyle}</style><main id="app"></main><script type="module" nonce="${nonce}">${script.replace(/<\/script/gi, "<\\/script")}<\/script>`;
 }

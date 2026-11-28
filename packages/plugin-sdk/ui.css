@@ -1,0 +1,9 @@
+.snapi-button,.snapi-input,button,summary{transition:background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .12s ease}
+@media(hover:hover){.snapi-button:hover:not(:disabled){background:color-mix(in srgb,var(--color-accent) 84%,var(--color-on-surface));box-shadow:0 3px 12px color-mix(in srgb,var(--color-accent) 24%,transparent);transform:translateY(-1px)}
+  .snapi-input:hover{border-color:var(--color-accent)}}
+.snapi-button:active:not(:disabled){transform:translateY(1px);box-shadow:none}
+button:disabled{cursor:default;opacity:.58}
+:where(button,input,select,textarea,summary):focus-visible{outline:2px solid var(--color-accent);outline-offset:3px}
+.snapi-toolbar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.snapi-badge{display:inline-flex;align-items:center;padding:.2rem .6rem;border-radius:999px;color:var(--color-accent);background:color-mix(in srgb,var(--color-accent) 13%,transparent);font-size:.85em}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}.snapi-button:hover,.snapi-button:active{transform:none!important}}
