@@ -21,6 +21,10 @@ async function openPlugin(id: string | null) {
   if (p?.layout) workspaceNavigation.value = {chatId, action:"code"};
   await router.push("/home");
 }
+function palettePreview(colors?:string[]){
+  if(!Array.isArray(colors) || colors.length!==3 || !colors.every(c=>/^#[0-9a-f]{6}$/i.test(c)))return;
+  const [night,mint,violet]=colors;return {background:`radial-gradient(ellipse at 18% -30%, ${mint} 0%, transparent 62%),radial-gradient(ellipse at 85% 125%, ${violet} 0%, transparent 64%),${night}`};
+}
 const query = ref("");
 const enabledOnly = ref(false);
 const picker = ref<HTMLInputElement>();
@@ -76,11 +80,11 @@ function remove(id:string) {
   <nav aria-label="Фильтр плагинов"><button :aria-pressed="!enabledOnly" @click="enabledOnly=false">Все плагины <small>{{cards.length+downloads.filter(p=>!extensions.some(e=>e.id===p.id)).length}}</small></button><button :aria-pressed="enabledOnly" @click="enabledOnly=true">Включённые <small>{{cards.filter(p=>p.enabled).length}}</small></button></nav>
   <p v-if="status" role="status" class="notice">{{status}} <button aria-label="Закрыть сообщение" @click="status=''"><X :size="16"/></button></p>
   <section v-if="filtered.length || available.length" class="gridlist" aria-label="Каталог плагинов">
-    <article v-for="p in available" :key="p.id" class="card"><div class="art external"><div class="gridpaper"></div><div class="glyph"><FileArchive/></div></div><div class="content"><h2>{{p.name}}</h2><p>{{p.description}}</p><footer><button class="switch" :disabled="working" @click="downloadPack(p.url)">Установить</button><a :href="p.url" download>Скачать ZIP</a></footer></div></article>
+    <article v-for="p in available" :key="p.id" class="card"><div class="art external" :style="palettePreview(p.preview)"><div v-if="!p.preview" class="gridpaper"></div><div v-if="!p.preview" class="glyph"><FileArchive/></div></div><div class="content"><h2>{{p.name}}</h2><p>{{p.description}}</p><footer><button class="switch" :disabled="working" @click="downloadPack(p.url)">Установить</button><a :href="p.url" download>Скачать ZIP</a></footer></div></article>
     <article v-for="p in filtered" :key="p.id ?? 'editor'" class="card">
-      <div class="art" :class="{external:p.id}"><div class="gridpaper"></div><div class="glyph"><component :is="p.layout?Code2:Package" :size="33"/></div></div>
+      <div class="art" :class="{external:p.id}" :style="p.theme ? palettePreview([p.theme.background,p.theme.accent,p.theme.glow]) : undefined"><div class="gridpaper"></div><div class="glyph"><component :is="p.layout?Code2:Package" :size="33"/></div></div>
       <div class="content"><div class="heading"><h2>{{p.name}}</h2><span v-if="p.enabled" class="active"><Check :size="13"/> Включён</span></div>
-        <p>{{p.description}}</p><a v-if="downloads.some(d=>d.id===p.id)" :href="downloads.find(d=>d.id===p.id)!.url" download>Скачать ZIP</a><button v-if="downloads.some(d=>d.id===p.id)" class="secondary" :disabled="working" @click="downloadPack(downloads.find(d=>d.id===p.id)!.url)">Обновить из каталога</button><small v-if="p.dependencies?.length">Требуется {{p.dependencies.map(id=>extensions.find(item=>item.id===id)?.name ?? id).join(", ")}}</small><footer><button v-if="p.enabled && currentChat" class="switch" @click="openPlugin(p.id)">Открыть в чате</button><button :class="p.enabled && currentChat ? 'secondary' : 'switch'" @click="toggle(p.id,p.enabled)">{{p.enabled?'Выключить':'Включить'}}</button><button v-if="pluginState.packs.some(c=>c.id===p.id)" class="delete" :aria-label="'Удалить '+p.name" title="Удалить пакет" @click="remove(p.id)"><Trash2 :size="17"/></button></footer>
+        <p>{{p.description}}</p><a v-if="downloads.some(d=>d.id===p.id)" :href="downloads.find(d=>d.id===p.id)!.url" download>Скачать ZIP</a><button v-if="downloads.some(d=>d.id===p.id)" class="secondary" :disabled="working" @click="downloadPack(downloads.find(d=>d.id===p.id)!.url)">Обновить из каталога</button><small v-if="p.dependencies?.length">Требуется {{p.dependencies.map(id=>extensions.find(item=>item.id===id)?.name ?? id).join(", ")}}</small><footer><button v-if="p.enabled && !p.theme && currentChat" class="switch" @click="openPlugin(p.id)">Открыть в чате</button><button :class="p.enabled && !p.theme && currentChat ? 'secondary' : 'switch'" @click="toggle(p.id,p.enabled)">{{p.enabled?'Выключить':'Включить'}}</button><button v-if="pluginState.packs.some(c=>c.id===p.id)" class="delete" :aria-label="'Удалить '+p.name" title="Удалить пакет" @click="remove(p.id)"><Trash2 :size="17"/></button></footer>
       </div>
     </article>
   </section>

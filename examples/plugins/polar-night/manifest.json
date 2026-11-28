@@ -1,0 +1,23 @@
+{
+  "apiVersion": 1,
+  "id": "community.polar-night",
+  "name": "Полярная ночь",
+  "description": "Глубокий синий фон, мятные кнопки и мягкое северное сияние на боковой панели.",
+  "theme": {
+    "background": "#091322",
+    "surface": "#11243A",
+    "raised": "#20364B",
+    "text": "#E4F4F4",
+    "muted": "#ACC5D1",
+    "accent": "#81EBCC",
+    "glow": "#AA95E8"
+  },
+  "settings": [
+    {
+      "key": "glow",
+      "label": "Сияние на боковой панели",
+      "type": "boolean",
+      "default": true
+    }
+  ]
+}

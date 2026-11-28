@@ -3,7 +3,7 @@ import {readPack} from "./importPack";
 import {change,extensions} from "./catalog";
 import type {Pack} from "./packs";
 
-interface Listing {id:string;name:string;description:string;url:string}
+interface Listing {preview?:string[];id:string;name:string;description:string;url:string}
 export const downloads=ref<Listing[]>([]);
 export async function refreshCatalog(){
   const base=import.meta.env.BASE_URL+"packs/";

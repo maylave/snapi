@@ -1,6 +1,7 @@
+import type {ThemePalette} from "./themePalette";
 import {computed,defineAsyncComponent,type Component} from "vue";
 import {pluginState,commitPlugins,type Pack,type PackSetting} from "./packs";
-export interface Extension {id:string;name:string;description?:string;source?:string;dependencies?:string[];view?:()=>Promise<{default:Component}>;layout?:()=>Promise<{default:Component}>;modal?:{id:string;load:()=>Promise<{default:Component}>;action:string;key:string};settings?:PackSetting[]}
+export interface Extension {theme?:ThemePalette;id:string;name:string;description?:string;source?:string;dependencies?:string[];view?:()=>Promise<{default:Component}>;layout?:()=>Promise<{default:Component}>;modal?:{id:string;load:()=>Promise<{default:Component}>;action:string;key:string};settings?:PackSetting[]}
 const modules=import.meta.glob<{default:Extension}>("../../../packages/*/plugin.ts",{eager:true});
 export const catalog=Object.values(modules).map(m=>m.default);
 export const extensions=computed<Extension[]>(()=>{
@@ -24,7 +25,8 @@ export function change(id:string,on:boolean, incoming:Pack[]=[]){
   if(visiting.has(key))throw Error("Циклическая зависимость: "+key);
   const p=all.find(p=>p.id===key);if(!p)throw Error("Отсутствует зависимость: "+key);
   visiting.add(key);for(const dep of p.dependencies??[])resolve(dep);visiting.delete(key);
-  flags[key]=true;if(p.source || incoming.some(i=>i.id===key))packs.set(key,{...p,apiVersion:1,source:p.source??"",enabled:true});
+  if(p.theme){for(const [other,item] of packs){if(other!==key && item.theme){flags[other]=false;packs.set(other,{...item,enabled:false})}}}
+  flags[key]=true;if(p.source || p.theme || incoming.some(i=>i.id===key))packs.set(key,{...p,apiVersion:1,source:p.source??"",enabled:true});
  }
  if(on)resolve(id);else{
   const dependent=all.find(p=>enabled(p)&&p.dependencies?.includes(id));if(dependent)throw Error("Сначала выключите «"+dependent.name+"»");

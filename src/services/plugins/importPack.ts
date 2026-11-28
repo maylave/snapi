@@ -18,7 +18,7 @@ export async function readPack(file: File) {
     return strFromU8(files[path]);
   }
   const manifest = JSON.parse(read("manifest.json"));
-  if(manifest.capability && !manifest.entry)return parsePack(manifest);
+  if((manifest.capability || manifest.theme) && !manifest.entry)return parsePack(manifest);
   const helpers = manifest.scripts ?? [];
   if (!Array.isArray(helpers) || ![...helpers, manifest.entry].every(s => typeof s === "string" && /\.[jt]s$/i.test(s)))
     throw Error("В manifest.json укажите entry и файлы скриптов с расширением .ts или .js.");

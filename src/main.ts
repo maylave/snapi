@@ -1,3 +1,4 @@
+import {applyPluginThemes} from "@/services/plugins/applyTheme";
 import "./assets/main.css";
 import "./assets/globals.css";
 import { createApp } from "vue";
@@ -15,7 +16,8 @@ const app = createApp(App);
 const pinia = createPinia();
 app.use(pinia);
 // 1. Инициализируем тему
-const theme = useThemeStore();
+useThemeStore();
+applyPluginThemes();
 
 // 3. Инициализируем слушатели сокета и запускаем подключение
 const messagesStore = useMessagesStore();

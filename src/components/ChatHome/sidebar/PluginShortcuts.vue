@@ -8,7 +8,7 @@ const current=computed(()=>nodes.nodes.find(n=>n.id===nodes.activeChatId && n.ty
 const matches=computed(()=>{
   const query=props.query.trim().toLocaleLowerCase();
   return pluginState.value.packs.filter(pack=>{
-    if(!pack.enabled)return false;
+    if(!pack.enabled || pack.theme)return false;
     if(!query)return !!pack.sidebar;
     return [pack.name,pack.sidebar,...pack.keywords??[]].some(word=>word?.toLocaleLowerCase().includes(query));
   });
