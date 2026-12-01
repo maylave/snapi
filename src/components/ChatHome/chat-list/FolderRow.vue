@@ -54,7 +54,7 @@ const legacyIcon = computed(() =>
     <span class="text-sm font-medium flex-1 truncate">{{ node.label }}</span>
 
     <!-- Слот для кастомных действий (например, добавить чат в папку) -->
-    <div class="opacity-0 group-hover:opacity-100 transition-opacity">
+    <div class="opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity">
       <slot></slot>
     </div>
   </div>

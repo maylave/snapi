@@ -1,6 +1,7 @@
 <!-- src/components/ChatHome/sidebar/NodeItem.vue -->
 <script setup lang="ts">
-import { ref, computed, nextTick } from "vue";
+import {Ellipsis, GripVertical} from "lucide-vue-next";
+import { ref, computed, nextTick, onBeforeUnmount } from "vue";
 import {
   FolderPlus,
   MessageSquarePlus,
@@ -99,6 +100,50 @@ const onDragStart = (e: DragEvent) => {
   }
 };
 
+let touchStart: { id: number; x: number; y: number } | undefined;
+let touchTarget: HTMLElement | null = null;
+function setTouchTarget(target: HTMLElement | null) {
+  touchTarget?.classList.remove("touch-drop-target");
+  touchTarget = target;
+  touchTarget?.classList.add("touch-drop-target");
+}
+function startTouchDrag(event: PointerEvent) {
+  if (event.pointerType === "mouse" || !event.isPrimary) return;
+  touchStart = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+}
+function moveTouchDrag(event: PointerEvent) {
+  if (!touchStart || touchStart.id !== event.pointerId) return;
+  if (Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) >= 8) {
+    nodeStore.draggedNodeId = props.node.id;
+  }
+  if (nodeStore.draggedNodeId !== props.node.id) return;
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const row = target?.closest<HTMLElement>("[data-touch-row]");
+  const folder = row?.dataset.touchFolder;
+  setTouchTarget(folder && folder !== props.node.id ? row ?? null : null);
+}
+function clearTouchDrag() {
+  touchStart = undefined;
+  setTouchTarget(null);
+  if (nodeStore.draggedNodeId === props.node.id) nodeStore.draggedNodeId = null;
+}
+function finishTouchDrag(event: PointerEvent) {
+  if (touchStart?.id !== event.pointerId) return;
+  const target = document.elementFromPoint(event.clientX, event.clientY);
+  const folder = target?.closest<HTMLElement>("[data-touch-row]")?.dataset.touchFolder;
+  if (folder === props.node.id) {
+    clearTouchDrag();
+    return;
+  }
+  const dropAtRoot = !!target?.closest("[data-drag-root]") && !target.closest("[data-drag-node]");
+  const dragged = nodeStore.draggedNodeId === props.node.id;
+  clearTouchDrag();
+  if (dragged && (folder || dropAtRoot) && (props.node.parentId || undefined) !== folder) {
+    void nodeStore.moveNode(props.node.id, folder);
+  }
+}
+onBeforeUnmount(clearTouchDrag);
 const onDragEnd = () => {
   nodeStore.draggedNodeId = null;
   isDragOver.value = false;
@@ -134,11 +179,13 @@ const onDrop = async (e: DragEvent) => {
 
 <template>
   <div
-    class="select-none transition-all duration-200 rounded-lg"
+    class="relative select-none transition-all duration-200 rounded-lg"
     :class="{
       'opacity-40 scale-[0.98]': nodeStore.draggedNodeId === node.id,
       'ring-2 ring-sky-400/70 bg-sky-500/10': isDragOver,
     }"
+    :data-drag-node="node.id"
+    :data-drag-parent="node.type === 'folder' ? node.id : node.parentId"
     draggable="true"
     @dragstart="onDragStart"
     @dragend="onDragEnd"
@@ -147,6 +194,10 @@ const onDrop = async (e: DragEvent) => {
     @drop="onDrop"
     @contextmenu.prevent.stop="onContextMenu"
   >
+    <div class="node-row" data-touch-row :data-touch-folder="node.type === 'folder' ? node.id : undefined">
+    <button type="button" class="touch-grip md:hidden" aria-label="Перетащить" @click.stop
+      @pointerdown.stop="startTouchDrag" @pointermove.stop="moveTouchDrag" @pointerup.stop="finishTouchDrag" @pointercancel="clearTouchDrag"
+      @lostpointercapture="clearTouchDrag"><GripVertical :size="18"/></button>
     <!-- Папка -->
     <FolderRow
       v-if="node.type === 'folder'"
@@ -154,7 +205,9 @@ const onDrop = async (e: DragEvent) => {
       class="group"
       @click="nodeStore.toggleFolder(node.id)"
     >
-      <div class="flex items-center gap-1" @click.stop>
+      <button type="button" class="grid size-11 place-items-center rounded-lg md:hidden"
+        :aria-label="'Меню папки ' + node.label" @click.stop="onContextMenu"><Ellipsis :size="18" /></button>
+      <div class="hidden items-center gap-1 md:flex" @click.stop>
         <button
           type="button"
           title="Создать чат в папке"
@@ -198,7 +251,8 @@ const onDrop = async (e: DragEvent) => {
       :class="{ 'bg-white/10 ring-1 ring-white/15': isActiveChat }"
       @click="nodeStore.selectChat(node.id)"
     >
-      <div class="flex items-center gap-1">
+      <button type="button" class="grid size-11 place-items-center rounded-lg text-on-surface-variant md:hidden" :aria-label="'Меню чата '+node.label" @click.stop="onContextMenu"><Ellipsis :size="18" /></button>
+      <div class="hidden md:flex items-center gap-1">
         <button
           type="button"
           title="Редактировать чат"
@@ -217,6 +271,7 @@ const onDrop = async (e: DragEvent) => {
         </button>
       </div>
     </ChatRow>
+    </div>
 
     <!-- Вложенные дочерние элементы -->
     <Transition name="folder-collapse">
@@ -300,4 +355,7 @@ const onDrop = async (e: DragEvent) => {
   opacity: 0;
   transform: translateX(-10px);
 }
+</style>
+<style scoped>
+@media(max-width:767px){.node-row{display:grid;grid-template-columns:30px minmax(0,1fr);align-items:stretch;border-radius:8px}.touch-grip{display:grid;place-items:center;min-height:44px;touch-action:none;color:var(--color-on-surface-variant)}.touch-drop-target{outline:2px solid var(--color-accent);outline-offset:-2px;background:var(--menu-hover)}}
 </style>

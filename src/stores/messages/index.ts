@@ -212,10 +212,16 @@ export const useMessagesStore = defineStore('messages', () => {
 	) =>
 		withSending(async () => {
 			const nodeStore = useNodeStore()
-			const targetChatId = chatId || nodeStore.activeChatId || 'hello'
+			let targetChatId = chatId || nodeStore.activeChatId
 
 			const content = await buildContentFromPayload(payload)
 			if (!content.length) return
+			if (!targetChatId) {
+				const title = Array.from(payload.text.trim().replace(/\s+/g, " ")).slice(0, 48).join("") || "Новый чат"
+				const chat = await nodeStore.createNode({type:"chat",label:title,requireServer:true})
+				if (!chat) throw Error("Не удалось создать чат. Проверьте соединение.")
+				targetChatId = chat.id
+			}
 
 			if (payload.text.trim()) {
 				try {

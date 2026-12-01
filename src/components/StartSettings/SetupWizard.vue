@@ -1,8 +1,8 @@
 <template>
-  <div class="fixed inset-0 z-50 flex items-center justify-center p-[40px] bg-[var(--color-background)] transition-colors duration-500">
+  <div class="wizard fixed inset-0 z-50 flex items-center justify-center p-[40px] bg-[var(--color-background)] transition-colors duration-500">
     
     <!-- Панель быстрых действий (Верхний правый угол) -->
-    <div class="absolute right-[32px] top-[32px] flex gap-[12px]">
+    <div class="wizard-actions absolute right-[32px] top-[32px] flex gap-[12px]">
       <!-- Кнопка сетевых настроек -->
       <button 
         @click="toggleNetworkSettings"
@@ -31,7 +31,7 @@
     </div>
 
     <!-- Главная карточка -->
-    <div class="relative w-full max-w-[480px] shrink-0 rounded-[24px] bg-[var(--color-surface)] border border-[var(--glass-border)] p-[40px] flex flex-col shadow-2xl transition-colors duration-500 overflow-hidden">
+    <div class="wizard-card relative w-full max-w-[480px] shrink-0 rounded-[24px] bg-[var(--color-surface)] border border-[var(--glass-border)] p-[40px] flex flex-col shadow-2xl transition-colors duration-500 overflow-hidden">
       
       <!-- Прогресс-бар (скрываем в режиме настроек сети) -->
       <div v-show="!isNetworkMode" class="mb-[32px] flex gap-[8px] w-full transition-opacity">
@@ -257,6 +257,12 @@ watch(currentStep, async (newStep) => {
 </script>
 
 <style scoped>
+@media(max-width:767px){
+.wizard{padding:max(68px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));overflow:auto;flex-direction:column;justify-content:flex-start}
+.wizard-card{padding:22px;margin-block:auto}
+.wizard-actions{top:max(8px,env(safe-area-inset-top));right:14px}
+}
+
 .autofill-fix:-webkit-autofill,
 .autofill-fix:-webkit-autofill:hover, 
 .autofill-fix:-webkit-autofill:focus, 

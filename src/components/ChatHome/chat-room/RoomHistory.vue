@@ -1,6 +1,6 @@
 <!-- src/components/ChatHome/chat-room/RoomHistory.vue -->
 <script setup lang="ts">
-import { computed, watch, ref } from "vue";
+import { computed, nextTick, watch, ref } from "vue";
 import { storeToRefs } from "pinia";
 import RoomMessage from "../message/RoomMessage.vue";
 import { useMessagesStore } from "@/stores/messages";
@@ -14,7 +14,24 @@ const nodeStore = useNodeStore();
 const contextMenu = useContextMenuStore();
 
 const { messages } = storeToRefs(messagesStore);
+const emit = defineEmits<{ ready: [chatId: string] }>();
 const isLoading = ref(true);
+const loadingOlder = ref(false);
+const olderError = ref(false);
+
+async function loadOlder() {
+  const chatId = nodeStore.activeChatId;
+  if (!chatId || loadingOlder.value) return;
+  loadingOlder.value = true;
+  olderError.value = false;
+  try {
+    await messagesStore.loadOlder(chatId);
+  } catch {
+    olderError.value = true;
+  } finally {
+    loadingOlder.value = false;
+  }
+}
 
 function handleContextMenu(event: MouseEvent, message: Message) {
   const handlers = {
@@ -41,13 +58,19 @@ function handleContextMenu(event: MouseEvent, message: Message) {
 
 watch(
   () => nodeStore.activeChatId,
-  async (newChatId) => {
+  async (newChatId, _, onCleanup) => {
+    let current = true;
+    onCleanup(() => { current = false; });
     if (newChatId) {
       isLoading.value = true;
       try {
         await messagesStore.loadMessages(newChatId);
       } finally {
-        isLoading.value = false;
+        if (current) {
+          isLoading.value = false;
+          await nextTick();
+          if (current) emit("ready", newChatId);
+        }
       }
     }
   },
@@ -162,6 +185,11 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
 
     <!-- Сообщения с умными разделителями по датам -->
     <template v-else>
+      <button v-if="nodeStore.activeChatId && messagesStore.hasMore[nodeStore.activeChatId]"
+        type="button" class="self-center rounded-lg border border-(--menu-border) bg-(--menu-bg) px-3 py-1 text-xs text-on-surface"
+        :disabled="loadingOlder" @click="loadOlder">
+        {{ loadingOlder ? "Загрузка…" : olderError ? "Повторить загрузку" : "Загрузить предыдущие сообщения" }}
+      </button>
       <div
         v-for="group in groupedByDay"
         :key="group.dateKey"

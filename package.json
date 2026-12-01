@@ -1,7 +1,7 @@
 {
 	"name": "snapi-app",
 	"private": true,
-	"version": "0.0.12",
+	"version": "0.20.0-beta",
 	"type": "module",
 	"scripts": {
 		"dev": "node scripts/dev-ui-and-plugins.mjs",
@@ -15,11 +15,13 @@
 		"build": "vite build",
 		"preview": "vite preview",
 		"tauri": "tauri",
+		"build:android": "node scripts/build-android.mjs",
+		"serve:android": "node scripts/serve-android.mjs",
 		"bump:version": "node scripts/bump-version.mjs",
 		"build:server": "node server/stage-bundle.mjs",
-		"build:app": "npm run bump:version && npm run build:server && tauri build",
-		"build:setup": "npm run bump:version && node scripts/build-custom-installer.mjs",
-		"build:msi": "npm run bump:version && npm run build:server && tauri build --bundles msi"
+		"build:app": "npm run build:server && tauri build",
+		"build:setup": "node scripts/build-custom-installer.mjs",
+		"build:msi": "npm run build:server && tauri build --bundles msi"
 	},
 	"dependencies": {
 		"@ckpack/vue-color": "^1.6.0",

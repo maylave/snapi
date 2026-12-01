@@ -34,7 +34,6 @@ import VoicePanel from "./panels/VoicePanel.vue";
 const props = defineProps<{ placeholder?: string }>(); // modelValue убран
 const emit = defineEmits<{
   send: [payload: { text: string; attachments: ChatAttachment[] }];
-  "upload-files": [files: File[]];
 }>();
 
 const modal = useModalStore();
@@ -97,7 +96,13 @@ const {
 } = useChatInput({
   // 🌟 Убрали modelValue, так как теперь он в Pinia
   onSend: (payload) => emit("send", payload),
-  onUploadFiles: (files) => emit("upload-files", files),
+  onUploadFiles: (files) => {
+    for (const file of files) {
+      inputStore.addAttachment({
+        id: crypto.randomUUID(), kind: "file", title: file.name, file,
+      });
+    }
+  },
 });
 
 const handleConfirmPlugin = (panelId: string, payload: any) => {

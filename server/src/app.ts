@@ -1,9 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { isIP } from "node:net";
 import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
-import { Discovery } from "./network/DeviceDiscoverer.js";
+import { Discovery, searchForDevices } from "./network/DeviceDiscoverer.js";
 import { db, databasePath } from "./db/db.js";
 import { usersTable, nodes } from "./db/sqema.js";
 
@@ -12,6 +13,9 @@ import {
   onTextMessage,
   onConnection,
   activeDeviceSockets,
+  outgoingPeers,
+  connectToPeer,
+  recordPeerTraffic,
   onBinaryMessage,
 } from "./network/NetworkManager.js";
 import { handleTextPacket, handleBinaryPacket } from "./network/handlers.js";
@@ -21,8 +25,9 @@ import { fileRoutes } from "./api/fileRoutes.js";
 import { pluginRoutes } from "./api/pluginRoutes.js";
 import { registerChatHandlers } from "./api/chatHandlers.js";
 import { registerMessageHandlers } from "./api/messageHanglers.js";
-import { registerDeviceHandlers } from "./api/deviceHandlers.js";
+import { registerDeviceHandlers, requestDeviceHistory } from "./api/deviceHandlers.js";
 import { registerNotificationHandlers } from "./api/notificationHandlers.js";
+import { androidNotificationRoute } from "./api/androidNotificationRoute.js";
 import { notificationService } from "./services/NotificationService.js";
 
 import { UserController } from "./controllers/UserController.js";
@@ -56,8 +61,74 @@ export async function startApp() {
   );
   const chatController = new ChatController(myDeviceId, userController);
 
+  let peerPort: number | undefined;
+  const endpointFile = path.join(path.dirname(databasePath), "trusted-peer-endpoints.json");
+  type Endpoint = { ip:string; port:number };
+  const remembered = new Map<string, Endpoint>();
+  try {
+    const saved = JSON.parse(fs.readFileSync(endpointFile, "utf8"));
+    for (const [id, entry] of Object.entries(saved) as [string, Endpoint][]) {
+      if (entry && isIP(entry.ip) && Number.isInteger(entry.port) && entry.port > 0 && entry.port <= 65535) {
+        remembered.set(id, entry);
+      }
+    }
+  } catch {}
+  function saveEndpoints() {
+    try {
+      fs.writeFileSync(endpointFile + ".tmp", JSON.stringify(Object.fromEntries(remembered)));
+      fs.renameSync(endpointFile + ".tmp", endpointFile);
+    } catch (error) { console.warn("[P2P] Не удалось сохранить адреса устройств:", error); }
+  }
+  const announcedEndpoint = new WeakMap<object, Endpoint>();
+  const remoteTrust = new WeakSet<object>();
+  const historyRequested = new WeakSet<object>();
+  async function rememberIfMutual(ws: object, id: string) {
+    const endpoint = announcedEndpoint.get(ws);
+    if (!remoteTrust.has(ws) || !(await userController.isDeviceTrusted(id)) ||
+        activeDeviceSockets.get(id) !== ws) return;
+    if (!historyRequested.has(ws)) {
+      historyRequested.add(ws);
+      requestDeviceHistory(id);
+    }
+    if (!endpoint) return;
+    const previous = remembered.get(id);
+    if (previous?.ip === endpoint.ip && previous.port === endpoint.port) return;
+    remembered.set(id, endpoint);
+    saveEndpoints();
+  }
+  function onTrustChange(id: string, trusted: boolean) {
+    const ws = activeDeviceSockets.get(id);
+    if (!trusted && remembered.delete(id)) saveEndpoints();
+    if (!ws || ws.readyState !== ws.OPEN) return;
+    ws.send(JSON.stringify({type:"PEER_TRUST", trusted}));
+    if (trusted) void rememberIfMutual(ws, id);
+  }
+  const pendingReconnects = new Set<string>();
+  const lastReconnect = new Map<string,number>();
+  const reconnectTimer = setInterval(async () => {
+    for (const [id, endpoint] of remembered) {
+      if (activeDeviceSockets.has(id) || pendingReconnects.has(id)) continue;
+      const now=Date.now();
+      if (now - (lastReconnect.get(id) ?? (myDeviceId < id ? 0 : now - 6000)) < (myDeviceId < id ? 6000 : 18000)) {
+        if (!lastReconnect.has(id)) lastReconnect.set(id,now);
+        continue;
+      }
+      lastReconnect.set(id,now);
+      pendingReconnects.add(id);
+      try {
+        if (await userController.isDeviceTrusted(id)) await connectToPeer(endpoint.ip, endpoint.port);
+      } catch {} finally { pendingReconnects.delete(id); }
+    }
+  }, 6000);
+  reconnectTimer.unref();
+
   const peerIds = new WeakMap<object, string>();
-  onConnection(ws => ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: hostname() })));
+  onConnection(ws => {
+    ws.on("close", () => {
+      if (historyRequested.has(ws)) searchForDevices();
+    });
+    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: hostname(), port: peerPort }));
+  });
   onTextMessage(async (ws, msg, address) => {
     try {
       if (msg.type === "AUTH") {
@@ -67,13 +138,37 @@ export async function startApp() {
         peerIds.set(ws, peerId);
         const name = typeof msg.name === "string" ? msg.name.trim().slice(0, 120) : peerId;
         await db.insert(usersTable).values({ name: name || peerId, accountId: peerId }).onConflictDoNothing();
-        await userController.handleDiscoveredDevice(peerId, peerId, address);
-        if (ws.readyState === ws.OPEN) activeDeviceSockets.set(peerId, ws);
+        const ip = address.replace(/^::ffff:/, "");
+        const port = msg.port;
+        if (isIP(ip) && Number.isInteger(port) && port > 0 && port <= 65535) announcedEndpoint.set(ws, {ip,port});
+        const device = await userController.handleDiscoveredDevice(peerId, peerId, ip);
+        if (ws.readyState === ws.OPEN) {
+          const existing = activeDeviceSockets.get(peerId);
+          if (existing && existing !== ws && existing.readyState === existing.OPEN) {
+            const preferred = outgoingPeers.has(ws) === (myDeviceId < peerId);
+            if (!preferred || outgoingPeers.has(existing) === outgoingPeers.has(ws)) { ws.close(); return; }
+            existing.close();
+          }
+          activeDeviceSockets.set(peerId, ws);
+          ws.send(JSON.stringify({type:"PEER_TRUST",trusted:device?.status === "trusted"}));
+        }
         return;
       }
       const peerId = peerIds.get(ws);
-      if (!peerId || activeDeviceSockets.get(peerId) !== ws || !(await userController.isDeviceTrusted(peerId))) return;
-      handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController);
+      if (!peerId || activeDeviceSockets.get(peerId) !== ws) return;
+      if (msg.type === "PEER_TRUST") {
+        if (msg.trusted === true) {
+          remoteTrust.add(ws);
+          await rememberIfMutual(ws, peerId);
+        } else {
+          remoteTrust.delete(ws);
+          if (remembered.delete(peerId)) saveEndpoints();
+        }
+        return;
+      }
+      if (!(await userController.isDeviceTrusted(peerId))) return;
+      recordPeerTraffic(ws);
+      await handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController);
     } catch (error) {
       console.warn("[P2P] Не удалось обработать пакет:", error);
     }
@@ -81,22 +176,36 @@ export async function startApp() {
   onBinaryMessage(async (ws, buf) => {
     const peerId = peerIds.get(ws);
     if (peerId && activeDeviceSockets.get(peerId) === ws && await userController.isDeviceTrusted(peerId)) {
+      recordPeerTraffic(ws);
       await handleBinaryPacket(ws, buf).catch(error => console.warn('[P2P]', error));
     }
   });
-  const peerServer = startWebSocketServer(0);
-  peerServer?.once("listening", () => {
-    const address = peerServer.address();
-    if (address && typeof address === "object") {
-      const stopDiscovery = Discovery(myDeviceId, address.port);
-      peerServer.once("close", stopDiscovery);
-    }
-  });
+  const peerPortFile = path.join(path.dirname(databasePath), "peer-port");
+  let previousPort = 0;
+  try {
+    const saved = Number(fs.readFileSync(peerPortFile, "utf8"));
+    if (Number.isInteger(saved) && saved > 0 && saved <= 65535) previousPort = saved;
+  } catch {}
+  function listenForPeers(port: number): void {
+    const peerServer = startWebSocketServer(port);
+    if (port) peerServer?.once("error", () => listenForPeers(0));
+    peerServer?.once("listening", () => {
+      const address = peerServer.address();
+      if (address && typeof address === "object") {
+        peerPort = address.port;
+        try { fs.writeFileSync(peerPortFile, String(peerPort)); } catch {}
+        console.log("[P2P] Порт для подключения: " + peerPort);
+        const stopDiscovery = Discovery(myDeviceId, peerPort);
+        peerServer.once("close", stopDiscovery);
+      }
+    });
+  }
+  listenForPeers(previousPort);
 
   // Регистрация хендлеров для UI
   registerChatHandlers(chatController);
   registerMessageHandlers(messageController);
-  registerDeviceHandlers(userController);
+  registerDeviceHandlers(userController, () => peerPort, onTrustChange);
   registerNotificationHandlers();
 
   // Отправка системного уведомления о запуске программы (один раз)
@@ -126,6 +235,7 @@ export async function startApp() {
   });
 
   appServer.addRoute(fileRoutes);
+  appServer.addRoute(androidNotificationRoute);
   appServer.addRoute(pluginRoutes);
 
   // Выбираем порт: из env SNAPI_PORT, аргумента --port или сохраненного port.json (по умолч. 3000)
@@ -160,7 +270,7 @@ export async function startApp() {
       "http://tauri.localhost",
       "https://tauri.localhost",
     ],
-    autoPort: true,
+    autoPort: process.env.SNAPI_EMBEDDED_ANDROID !== "1",
   });
 
   console.log(`[App] Все модули успешно запущены на порту ${appServer.getActivePort()}!`);

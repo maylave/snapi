@@ -1,5 +1,6 @@
 // src/api/files.ts
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:3000";
+import {api} from "./client";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, "");
 
 export interface UploadedFile {
   id: string;
@@ -8,11 +9,21 @@ export interface UploadedFile {
   size: number;
 }
 
-export const fileUrl = (id: string) => `${API_URL}/files/${id}`;
+const fileBaseUrl = () => configuredApiUrl || "http://127.0.0.1:" + api.currentPort.value;
+export function attachmentDownloadUrl(source: string) {
+  const url = new URL(source, window.location.href);
+  if (url.origin === new URL(fileBaseUrl()).origin && /^\/files\/[0-9a-f-]{36}$/i.test(url.pathname)) {
+    url.searchParams.set("download", "1");
+    return url.href;
+  }
+  return source;
+}
+
+export const fileUrl = (id: string) => `${fileBaseUrl()}/files/${id}`;
 
 export async function uploadFile(file: File): Promise<UploadedFile> {
   const res = await fetch(
-    `${API_URL}/files?name=${encodeURIComponent(file.name)}`,
+    `${fileBaseUrl()}/files?name=${encodeURIComponent(file.name)}`,
     {
       method: "POST",
       headers: { "Content-Type": file.type || "application/octet-stream" },

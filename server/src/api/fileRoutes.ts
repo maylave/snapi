@@ -1,3 +1,4 @@
+import { logDiagnostic } from "../services/diagnostics.js";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,7 @@ import { pipeline } from "node:stream/promises";
 import type { ServerResponse } from "node:http";
 import type { HttpRoute } from "./wsServer.js";
 
-const FILES_DIR = path.resolve("data/files");
+export const FILES_DIR = path.resolve("data/files");
 const INLINE_TYPES = /^(image|video|audio)\//;
 
 const sendJson = (res: ServerResponse, status: number, body: unknown) => {
@@ -41,7 +42,10 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
       const meta = JSON.parse(
         await readFile(path.join(FILES_DIR, `${id}.json`), "utf8"),
       );
-      const inline = INLINE_TYPES.test(meta.mime);
+      const file = path.join(FILES_DIR, id);
+      const info = await stat(file);
+      if (!info.isFile() || info.size !== meta.size) throw new Error("Attachment incomplete");
+      const inline = !url.searchParams.has("download") && INLINE_TYPES.test(meta.mime);
       res.writeHead(200, {
         "Content-Type": meta.mime,
         "Content-Length": meta.size,
@@ -49,9 +53,10 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
         // Всё, кроме медиа, только скачивается — загруженный HTML не исполнится
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
       });
-      createReadStream(path.join(FILES_DIR, id)).pipe(res);
+      await pipeline(createReadStream(file), res);
     } catch {
-      sendJson(res, 404, { error: "Файл не найден" });
+      logDiagnostic("attachment.http.unavailable");
+      if (!res.headersSent && !res.destroyed) sendJson(res, 404, { error: "Файл не найден" });
     }
     return true;
   }

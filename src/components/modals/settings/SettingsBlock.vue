@@ -8,7 +8,7 @@ defineProps<{
 
 <template>
   <div
-    class="flex items-center justify-between w-full p-4 rounded-[var(--radius-lg)] border transition-colors"
+    class="setting-row flex items-center justify-between w-full p-4 rounded-[var(--radius-lg)] border transition-colors"
     style="
       background-color: var(--color-surface-container-high);
       border-color: var(--menu-border);
@@ -37,3 +37,7 @@ defineProps<{
     </div>
   </div>
 </template>
+
+<style scoped>
+@media(max-width:767px){.setting-row{flex-wrap:wrap;gap:10px}.setting-row>div:first-child{min-width:min(150px,100%);padding-right:4px}.setting-row>div:last-child{max-width:100%;flex-wrap:wrap}.setting-row p{white-space:normal}}
+</style>

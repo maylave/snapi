@@ -8,6 +8,7 @@ import {
   Network,
   Puzzle,
   Smartphone,
+  Terminal,
 } from "lucide-vue-next";
 import type { SettingsMenuItem } from "@/types/settings";
 
@@ -18,5 +19,6 @@ export const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
   { id: "network", label: "Порт и сервер", icon: Network },
   { id: "hotkeys", label: "Горячие клавиши", icon: Keyboard },
   { id: "dictionary", label: "Подсказки и словарь", icon: Sparkles },
+  { id: "developer", label: "Для разработчиков", icon: Terminal },
   { id: "about", label: "О приложении", icon: Info },
 ];

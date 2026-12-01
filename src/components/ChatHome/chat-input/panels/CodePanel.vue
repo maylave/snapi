@@ -215,8 +215,8 @@ const handleKeydown = (e: KeyboardEvent) => {
 };
 
 const handleConfirm = () => {
-  const text = code.value.trim();
-  if (!text) return;
+  const text = code.value;
+  if (!text.trim()) return;
 
   emit("confirm", {
     code: text,

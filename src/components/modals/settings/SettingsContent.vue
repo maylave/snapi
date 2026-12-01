@@ -9,6 +9,7 @@ import {
   ExternalLink,
   CheckCircle2
 } from "lucide-vue-next";
+import DeviceSettingsList from "./DeviceSettingsList.vue";
 import SettingsBlock from "./SettingsBlock.vue";
 import SettingsGroup from "./SettingsGroup.vue";
 import DictionaryManager from "./DictionaryManager.vue";
@@ -148,6 +149,7 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
       Найдено: {{ foundCount }}
     </p>
 
+    <DeviceSettingsList v-if="activeTab==='developer' && !isSearching" diagnostics />
     <!-- Секции и динамический рендеринг настроек -->
     <component
       :is="section.title ? SettingsGroup : 'div'"
@@ -218,7 +220,7 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
 
     <!-- Пустое состояние -->
     <div
-      v-if="sections.length === 0 && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
+      v-if="sections.length === 0 && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
       class="flex h-60 flex-col items-center justify-center opacity-40"
     >
       <p class="text-sm">

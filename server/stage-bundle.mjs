@@ -83,11 +83,13 @@ fs.copyFileSync(
 // Копируем в target/debug и target/release если они есть
 const debugTarget = path.join(root, "../src-tauri/target/debug/snapi-server.exe");
 if (fs.existsSync(path.dirname(debugTarget))) {
-  try { fs.copyFileSync(path.join(root, "server.exe"), debugTarget); } catch (e) {}
+  try { fs.copyFileSync(path.join(root, "server.exe"), debugTarget); }
+  catch (error) { console.warn("Existing desktop server was not replaced:", debugTarget, error.code); }
 }
 const releaseTarget = path.join(root, "../src-tauri/target/release/snapi-server.exe");
 if (fs.existsSync(path.dirname(releaseTarget))) {
-  try { fs.copyFileSync(path.join(root, "server.exe"), releaseTarget); } catch (e) {}
+  try { fs.copyFileSync(path.join(root, "server.exe"), releaseTarget); }
+  catch (error) { console.warn("Existing desktop server was not replaced:", releaseTarget, error.code); }
 }
 
 console.log("Testing server.exe execution...");

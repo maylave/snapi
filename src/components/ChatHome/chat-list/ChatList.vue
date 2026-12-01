@@ -107,10 +107,10 @@ const onNodeContextMenu = (p: NodeContextMenuPayload) => {
   );
 
   if (context === "node") {
-    for (const pack of extensions.value.filter(pack => (pack.source || pack.view) && enabled(pack))) {
+    for (const pack of extensions.value.filter(pack => pack.source && !pack.view && enabled(pack))) {
       items.unshift({id: pack.id, label: pack.name, action: () => { chooseView(p.node.id, pack.id); void nodeStore.selectChat(p.node.id) }});
     }
-    if (pluginState.value.views[p.node.id]) items.unshift({id:"standardChat",label:"Открыть переписку",action:()=>{chooseView(p.node.id,""); void nodeStore.selectChat(p.node.id)}});
+    if (extensions.value.some(pack => pack.source && !pack.view && pack.id === pluginState.value.views[p.node.id])) items.unshift({id:"standardChat",label:"Открыть переписку",action:()=>{chooseView(p.node.id,""); void nodeStore.selectChat(p.node.id)}});
   }
   if (context === "node" && activeLayout.value) {
     const open = (action: "code" | "messages" | "workspace") => {
@@ -177,7 +177,7 @@ const onRootContextMenu = (e: MouseEvent) => {
           type="button"
           title="Новый чат"
           class="p-1 rounded hover:bg-white/10 hover:text-white transition"
-          @click="startCreate('chat')"
+          @click="nodeStore.selectChat('')"
         >
           <MessageSquarePlus class="w-4 h-4" />
         </button>
@@ -237,8 +237,12 @@ const onRootContextMenu = (e: MouseEvent) => {
       :class="{ 'bg-sky-500/5 ring-1 ring-sky-400/30': isRootDragOver }"
       @dragover.prevent="isRootDragOver = true"
       @dragleave="isRootDragOver = false"
+      data-drag-root
       @drop="onDropToRoot"
     >
+      <div v-if="nodeStore.draggedNodeId" class="sticky top-0 z-10 mb-2 rounded-lg border border-dashed border-(--menu-border) bg-(--menu-bg) p-2 text-center text-xs text-on-surface md:hidden">
+        Перенести на верхний уровень
+      </div>
       <!-- Скелетная загрузка -->
       <template v-if="isLoading">
         <div class="space-y-1.5 px-1 animate-pulse mt-2">

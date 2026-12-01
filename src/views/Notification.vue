@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import { useNotificationSize } from '@/composables/notification/useNotificationSize'
 import { X, Bell, MessageSquare, ShieldAlert } from 'lucide-vue-next'
 import { api } from '@/api/client'
-import { invoke } from '@tauri-apps/api/core'
+import { invoke, isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 
 const route = useRoute()
@@ -49,6 +49,20 @@ const showWithContent = async (payload: { title?: string; body?: string; type?: 
   }, 5000)
 }
 
+const unbind = api.on('notification:custom', data => {
+  void showWithContent(data)
+})
+function subscribeWindow() {
+  if (!isTauri() || getCurrentWebviewWindow().label !== 'notification' || isCliOnly.value) return
+  void api.request('notification:subscribe-window').catch(() => {})
+}
+const unbindOpen = api.onOpen(subscribeWindow)
+onUnmounted(() => {
+  unbind()
+  unbindOpen()
+  if (hideTimer) clearTimeout(hideTimer)
+})
+
 onMounted(async () => {
   // 1. Проверяем, запустился ли процесс через CLI флаг --notification
   try {
@@ -74,15 +88,8 @@ onMounted(async () => {
     }
   }
 
-  // 3. Слушаем события по WebSocket на случай новых уведомлений от бэкенда
-  const unbind = api.on('notification:custom' as any, (data: any) => {
-    if (data) showWithContent(data)
-  })
+  if (api.status.value === 'open') subscribeWindow()
 
-  onUnmounted(() => {
-    unbind?.()
-    if (hideTimer) clearTimeout(hideTimer)
-  })
 })
 </script>
 

@@ -53,9 +53,10 @@ const chatMeta = computed(
 
     <!-- Слот для действий -->
     <div
-      class="opacity-0 group-hover:opacity-100 transition-opacity ml-2 shrink-0"
+      class="row-actions opacity-0 group-hover:opacity-100 transition-opacity ml-2 shrink-0"
     >
       <slot></slot>
     </div>
   </div>
 </template>
+<style scoped>@media(max-width:767px){.row-actions{opacity:1}}</style>

@@ -65,6 +65,7 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 const DETACHED_PROCESS: u32 = 0x00000008;
 
 const ICON_BYTES: &[u8] = include_bytes!("../icons/icon.ico");
+#[cfg(not(mobile))]
 const SERVER_BYTES: &[u8] = include_bytes!("../binaries/snapi-server-x86_64-pc-windows-msvc.exe");
 
 fn get_saved_port() -> u16 {
@@ -186,6 +187,7 @@ fn get_default_install_dir() -> String {
     }
 }
 
+#[cfg(not(mobile))]
 #[tauri::command]
 fn perform_installation(
     install_dir: String,
@@ -308,7 +310,7 @@ fn launch_installed_app(install_dir: String) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(not(mobile))]
 pub fn run() {
     println!(">>> Tauri run() started!");
 
@@ -436,4 +438,13 @@ pub fn run() {
     app.run(|_app_handle, _event| {
         // Бэкенд продолжает работать в фоне автономно даже при закрытии окна
     });
+}
+
+#[cfg(mobile)]
+#[tauri::mobile_entry_point]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_opener::init())
+        .run(tauri::generate_context!())
+        .expect("failed to start Snapi Mobile");
 }

@@ -2,6 +2,10 @@ import { appServer } from "./AppServer.js";
 import { notificationService } from "../services/NotificationService.js";
 
 export function registerNotificationHandlers() {
+  appServer.register("notification:subscribe-window", async (_data, socket) => {
+    notificationService.subscribeWindow(socket);
+    return { success: true };
+  });
   // Отправка уведомления от фронтенда или модулей
   appServer.register("notification:send", async (data) => {
     const success = await notificationService.send({

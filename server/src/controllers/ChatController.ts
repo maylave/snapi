@@ -116,7 +116,7 @@ export class ChatController {
 
       switch (action) {
         case "CREATE":
-          await this.chatDb.insertRawNode(data.node);
+          if (!(await this.chatDb.insertRawNode(data.node))) break;
           appServer.notifyChatCreated(data.node);
           appServer.notifySync("chat", "synced");
           break;

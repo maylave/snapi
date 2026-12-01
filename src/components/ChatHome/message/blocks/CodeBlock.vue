@@ -151,6 +151,6 @@ const actionBtn =
       </div>
     </div>
 
-    <div class="h-px w-full bg-white/5" />
+    <pre v-if="preview" class="max-h-96 overflow-auto border-t border-white/10 p-3 text-xs leading-relaxed text-on-surface"><code>{{ preview }}</code></pre>
   </div>
 </template>

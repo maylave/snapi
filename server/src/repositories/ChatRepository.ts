@@ -78,7 +78,8 @@ export class ChatDbService {
   }
 
   async insertRawNode(nodeData: typeof nodes.$inferSelect) {
-    await db.insert(nodes).values(nodeData).onConflictDoNothing();
+    const inserted = await db.insert(nodes).values(nodeData).onConflictDoNothing().returning({id: nodes.id});
+    return inserted.length > 0;
   }
 
   async getAllNodes() {

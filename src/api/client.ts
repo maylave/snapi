@@ -42,6 +42,7 @@ class ApiClient {
    * Определение активного порта сервера (через Tauri invoke или сканирование 3000..3010)
    */
   async detectPort(): Promise<number> {
+    if (configuredApiUrl) return this.currentPort.value;
     // 1. Проверяем через Tauri команду get_server_port
     try {
       const { invoke } = await import("@tauri-apps/api/core");
@@ -100,6 +101,7 @@ class ApiClient {
   }
 
   setPort(newPort: number, reconnectNow = true) {
+    if (configuredApiUrl) return;
     this.currentPort.value = newPort;
     this.url = `ws://127.0.0.1:${newPort}`;
     try {
@@ -253,5 +255,6 @@ class ApiClient {
   }
 }
 
-const API_URL: string = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:3000";
+const configuredApiUrl = import.meta.env.VITE_API_URL?.trim();
+const API_URL: string = configuredApiUrl || "http://127.0.0.1:3000";
 export const api = new ApiClient(API_URL.replace(/^http/, "ws"));

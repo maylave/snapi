@@ -546,10 +546,11 @@ const createStandaloneBlockOnCanvas = (
   <div
     ref="containerRef"
     class="relative w-full h-full overflow-hidden bg-[#121216] select-none cursor-grab active:cursor-grabbing"
-    @mousedown="onCanvasMouseDown"
-    @mousemove="onMouseMove"
-    @mouseup="onMouseUp"
-    @mouseleave="onMouseUp"
+    @pointerdown="onCanvasMouseDown"
+    @pointermove="onMouseMove"
+      style="touch-action: none"
+    @pointerup="onMouseUp"
+    @pointerleave="onMouseUp" @pointercancel="onMouseUp"
     @wheel="onWheel"
   >
     <div
@@ -565,7 +566,7 @@ const createStandaloneBlockOnCanvas = (
     <!-- Верхняя панель управления -->
     <div
       class="absolute top-4 left-4 z-20 flex flex-wrap items-center gap-2 p-1.5 rounded-2xl bg-[#1b1b22]/90 backdrop-blur-xl border border-white/10 shadow-xl"
-      @mousedown.stop
+      @pointerdown.stop
     >
       <div
         class="flex items-center bg-black/40 p-0.5 rounded-xl border border-white/5 text-xs"
@@ -672,7 +673,7 @@ const createStandaloneBlockOnCanvas = (
               : 'border-white/15 hover:border-white/30',
         ]"
         :style="{ left: `${card.x}px`, top: `${card.y}px` }"
-        @mousedown="startCardDrag($event, card.id)"
+        @pointerdown="startCardDrag($event, card.id)"
         @dblclick.stop="onCardDblClick(card)"
       >
         <div
@@ -702,7 +703,7 @@ const createStandaloneBlockOnCanvas = (
           <div
             v-if="card.type === 'message'"
             class="flex items-center gap-0.5"
-            @mousedown.stop
+            @pointerdown.stop
           >
             <button
               type="button"
@@ -762,17 +763,17 @@ const createStandaloneBlockOnCanvas = (
             v-for="(b, bIdx) in card.blocks"
             :key="bIdx"
             class="group/mini relative rounded-xl bg-black/35 border border-white/10 hover:border-sky-400/40 p-2 transition-all"
-            @mousedown="onMiniBlockMouseDown($event, card, bIdx)"
+            @pointerdown="onMiniBlockMouseDown($event, card, bIdx)"
           >
             <div
               v-if="card.blocks.length > 1"
               class="absolute top-1.5 right-1.5 z-20 flex items-center gap-1 opacity-0 group-hover/mini:opacity-100 transition-opacity bg-[#15161c]/90 backdrop-blur-md px-1.5 py-0.5 rounded-lg border border-white/15"
-              @mousedown.stop
+              @pointerdown.stop
             >
               <button
                 type="button"
                 class="flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300 px-1 py-0.5"
-                @mousedown="detachMiniBlock($event, card, bIdx, true)"
+                @pointerdown="detachMiniBlock($event, card, bIdx, true)"
               >
                 <Unplug class="w-3 h-3" />
                 <span>Отделить</span>
@@ -792,7 +793,7 @@ const createStandaloneBlockOnCanvas = (
               v-model="b.text"
               rows="2"
               class="w-full bg-transparent text-xs text-white focus:outline-none resize-none"
-              @mousedown="onTextareaMouseDown($event, card, bIdx)"
+              @pointerdown="onTextareaMouseDown($event, card, bIdx)"
               @change="syncCardToStore(card)"
             />
 

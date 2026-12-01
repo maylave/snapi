@@ -25,5 +25,7 @@
       "type": "text",
       "default": ""
     }
-  ]
+  ],
+  "storageScope": "synced",
+  "bundleEntry": true
 }

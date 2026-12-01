@@ -108,4 +108,12 @@ const handleClick = (item: PickerItem) => {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 9999px;
 }
+
+@media (max-width: 767px) {
+  .attachment-picker {
+    background-color: var(--color-surface-container, #172536);
+    max-height: min(58dvh, 420px);
+    overflow-y: auto;
+  }
+}
 </style>

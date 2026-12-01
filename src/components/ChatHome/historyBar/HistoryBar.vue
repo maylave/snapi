@@ -35,6 +35,7 @@ const settingsStore = useSettingsStore();
 
 const active = ref<string | number | undefined>(props.activeId);
 const isHovered = ref(false);
+const hasFocus = ref(false);
 const isCollapsed = ref(false);
 const searchQuery = ref("");
 
@@ -52,13 +53,6 @@ const maxDashes = computed(() => {
   );
   return val >= 3 && val <= 10 ? val : 5;
 });
-
-// Базовый список шагов в точности как на референсе пользователя
-const defaultTurns: HistoryTurn[] = [
-  { id: 1, title: "test gh" },
-  { id: 2, title: "fsdfsdfsdfsdf" },
-  { id: 3, title: "fsdfdfdsf" },
-];
 
 /**
  * Извлекает краткий заголовок для сообщения в списке истории
@@ -104,35 +98,16 @@ function getMessageTitle(m: Message): string {
   return "Сообщение";
 }
 
-// Сообщения текущего активного чата
-const currentChatMessages = computed(() => {
-  const chatId = nodeStore.activeChatId;
-  return messagesStore.messages.filter((m) => !chatId || m.chatId === chatId);
-});
-
-// Полный список всех шагов/сообщений
-const turnsList = computed<HistoryTurn[]>(() => {
-  if (props.turns && props.turns.length > 0) {
-    return props.turns;
-  }
-
-  if (currentChatMessages.value.length > 0) {
-    const list = currentChatMessages.value
-      .map((m) => ({
-        id: m.id,
-        title: getMessageTitle(m),
-        role: m.isOwn ? ("user" as const) : ("assistant" as const),
-        timestamp: m.timestamp?.getTime(),
-      }))
-      .filter((item) => item.title && item.title.trim().length > 0);
-
-    if (list.length > 0) {
-      return list;
-    }
-  }
-
-  return defaultTurns;
-});
+const turnsList = computed<HistoryTurn[]>(() => props.turns ??
+  messagesStore.messages
+    .filter(message => message.chatId === nodeStore.activeChatId)
+    .map(message => ({
+      id: message.id,
+      title: getMessageTitle(message),
+      role: message.isOwn ? "user" : "assistant",
+      timestamp: message.timestamp?.getTime(),
+    })),
+);
 
 // Ограничение черточек в свернутом виде (строго 4-5 штук по настройке)
 const collapsedDashes = computed<HistoryTurn[]>(() => {
@@ -215,19 +190,14 @@ const setupScrollObserver = () => {
   }
 };
 
-watch(
-  () => [turnsList.value.length, nodeStore.activeChatId],
-  () => {
-    setTimeout(setupScrollObserver, 300);
-  },
-);
-
-onMounted(() => {
-  setTimeout(setupScrollObserver, 400);
-  if (!active.value && turnsList.value.length > 0) {
-    active.value = turnsList.value[turnsList.value.length - 1]?.id;
-  }
+watch(() => nodeStore.activeChatId, () => {
+  active.value = props.activeId;
+  searchQuery.value = "";
+  isHovered.value = false;
+  isCollapsed.value = false;
 });
+watch(turnsList, setupScrollObserver, { flush: "post" });
+onMounted(setupScrollObserver);
 
 onBeforeUnmount(() => {
   if (observer) {
@@ -240,16 +210,18 @@ onBeforeUnmount(() => {
 <template>
 
   <div
-    v-if="isBarEnabled"
-    class="history-bar-root fixed right-0 top-1/2 -translate-y-1/2 flex items-center pr-3 pl-8 py-6 select-none z-40"
+    v-if="isBarEnabled && turnsList.length"
+    class="history-bar-root absolute right-0 top-1/2 -translate-y-1/2 items-center pr-3 pl-3 py-6 select-none z-40"
     @mouseenter="isHovered = true"
     @mouseleave="isHovered = false"
+    @focusin="hasFocus = true"
+    @focusout="hasFocus = !!($event.currentTarget as HTMLElement)?.contains($event.relatedTarget as Node)"
   >
     <!-- Всплывающая карточка истории (в точности по дизайну референса) -->
     <div
-      class="history-glass-card w-48 p-5 flex flex-col gap-3.5 text-white transition-all duration-200 mr-3 bg-(--menu-bg)"
+      class="history-glass-card absolute right-full w-48 p-5 flex flex-col gap-3.5 text-white transition-all duration-200 bg-(--menu-bg)"
       :class="
-        isHovered
+        isHovered || hasFocus
           ? 'opacity-100 translate-x-0 pointer-events-auto'
           : 'opacity-0 translate-x-3 pointer-events-none'
       "
@@ -260,8 +232,9 @@ onBeforeUnmount(() => {
         <input
           v-model="searchQuery"
           type="text"
-          placeholder=""
-          class="w-full bg-transparent text-xs text-white/90 placeholder-transparent focus:outline-none"
+          placeholder="Поиск по истории"
+          aria-label="Поиск по истории"
+          class="w-full bg-transparent text-xs text-white/90 placeholder:text-white/40 focus:outline-none"
           @keydown.up.prevent="navigateTurn('up')"
           @keydown.down.prevent="navigateTurn('down')"
         />
@@ -270,7 +243,7 @@ onBeforeUnmount(() => {
       <!-- Секция «Сегодня» с тонкой черточкой сворачивания справа -->
       <div class="flex items-center justify-between pt-0.5">
         <span class="text-sm font-semibold text-white/95 tracking-normal">
-          Сегодня
+          История
         </span>
         <div class="flex items-center gap-0.5">
           <button
@@ -317,7 +290,7 @@ onBeforeUnmount(() => {
           :key="turn.id"
           type="button"
           @click="handleSelect(turn)"
-          class="text-left text-[13.5px] leading-snug py-0.5 px-0 text-white/75 hover:text-white transition-colors truncate"
+          class="shrink-0 text-left text-[13.5px] leading-snug py-0.5 px-0 text-white/75 hover:text-white transition-colors truncate"
           :class="{
             'text-white font-medium': String(active) === String(turn.id),
           }"
@@ -332,8 +305,10 @@ onBeforeUnmount(() => {
     <div
       class="flex flex-col items-end justify-center gap-4 py-2 cursor-pointer"
     >
-      <div
+      <button
         v-for="turn in collapsedDashes"
+        type="button"
+        :aria-label="turn.title"
         :key="turn.id"
         class="group relative flex items-center py-1"
         @click="handleSelect(turn)"
@@ -347,7 +322,7 @@ onBeforeUnmount(() => {
               : 'w-2 bg-white/25 group-hover:w-4.5 group-hover:bg-white/60 group-hover:opacity-90',
           ]"
         />
-      </div>
+      </button>
     </div>
   </div>
 </template>

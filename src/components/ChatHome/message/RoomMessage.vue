@@ -2,6 +2,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import type { Message, BlockHighlight } from "@/types/message";
+import { useSettingsStore } from "@/stores/settings";
 import { useChatSettingsStore } from "@/stores/chatSettings";
 import { blockConfig } from "@/config/messageBlocks";
 
@@ -20,7 +21,8 @@ function onContextMenu(event: MouseEvent) {
 type Block = Message["content"][number];
 
 const settings = useChatSettingsStore();
-const side = computed(() => settings.getSide(props.message.isOwn));
+const appearance = useSettingsStore();
+const side = computed(() => appearance.getSide(props.message.isOwn));
 
 const colorClasses = computed(() => {
   if (settings.colorBySender) {

@@ -4,6 +4,8 @@ import axios from 'axios'
  * URL основного локального бэкенда мессенджера (чаты, P2P, БД)
  */
 export function getApiBaseUrl(): string {
+  const configuredUrl = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '');
+  if (configuredUrl) return configuredUrl + '/api';
   const savedPort = localStorage.getItem('snapi_custom_port') || localStorage.getItem('snapi_active_port')
   const port = savedPort ? parseInt(savedPort, 10) : 3000
   return `http://127.0.0.1:${port}/api`

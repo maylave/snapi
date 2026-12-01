@@ -112,7 +112,8 @@ export const buildContentFromPayload = async (payload: {
 
   const attachments = await Promise.all(
     payload.attachments.map(async (att): Promise<AnyMessageContent | null> => {
-      if (att.kind === "code" && att.code) {
+      if (att.kind === "code") {
+        if (!att.code?.content?.trim()) return null;
         return {
           type: "code",
           language: att.code.language || "plaintext",

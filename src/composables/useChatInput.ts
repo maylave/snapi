@@ -294,11 +294,12 @@ export function useChatInput(options: UseChatInputOptions) {
   };
 
   // --- ОБРАБОТЧИКИ НАТИВНЫХ ПАНЕЛЕЙ ---
-  const handleConfirmCode = (payload: any) => {
+  const handleConfirmCode = (payload: {code: string; language: string; fileName: string}) => {
     inputStore.addAttachment({
       id: editingAttachmentId.value || Date.now().toString(),
       kind: "code",
-      ...payload,
+      title: payload.fileName,
+      code: {language: payload.language, content: payload.code},
     });
     editingAttachmentId.value = null;
     inputStore.closePanel();
@@ -334,7 +335,8 @@ export function useChatInput(options: UseChatInputOptions) {
     inputStore.closePanel();
   };
 
-  const handleConfirmCameraPhoto = (_payload: any) => {
+  const handleConfirmCameraPhoto = (file: File) => {
+    options.onUploadFiles([file]);
     inputStore.closePanel();
   };
 

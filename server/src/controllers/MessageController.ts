@@ -7,7 +7,7 @@ import { appServer } from "../api/AppServer.js";
 import { notificationService } from "../services/NotificationService.js";
 
 import { FileManager } from "../network/FileManager.js";
-import { sendTextToDevice, activePeers } from "../network/NetworkManager.js";
+import { sendTextToDevice, activePeers, activeDeviceSockets } from "../network/NetworkManager.js";
 
 export type MessageAction =
   | "NEW_MESSAGE"
@@ -49,6 +49,10 @@ export class MessageController {
       content,
     });
 
+    for (const device of await this.userController.getAllTrustedDevices()) {
+      const socket = activeDeviceSockets.get(device.deviceId);
+      if (socket) FileManager.sendMessageFiles(socket, content);
+    }
     await this.broadcastMessageEvent("NEW_MESSAGE", { message });
     appServer.notifyNewMessage(chatId, message);
 
@@ -139,8 +143,12 @@ export class MessageController {
 
       switch (action) {
         case "NEW_MESSAGE":
-          await this.messageRepo.saveRawMessage(data.message);
+          if (!(await this.messageRepo.saveRawMessage(data.message))) break;
           appServer.notifyNewMessage(data.message.chatId, data.message);
+          if (!data.history && (process.platform === "win32" || process.env.SNAPI_ANDROID_NOTIFICATION_TOKEN)) {
+            const preview = data.message.content?.blocks?.find((block:any)=>block.type==="text")?.text;
+            void notificationService.send({type:"message",title:"Новое сообщение в Snapi",body:typeof preview==="string" ? preview.slice(0,180) : "Получено вложение"}).catch(()=>{});
+          }
           break;
 
         case "EDIT_MESSAGE":

@@ -117,12 +117,13 @@ export class MessageDbService {
   async saveRawMessage(messageObj: any) {
     const { deviceId, midNum } = parseMessageId(messageObj.id);
 
-    await db.insert(messages).values({
+    const inserted = await db.insert(messages).values({
       mid: midNum,
       deviceId: deviceId,
       nodeId: messageObj.chatId as string,
       content: messageObj.content,
-    });
+    }).onConflictDoNothing().returning({mid: messages.mid});
+    return inserted.length > 0;
   }
 
   async markAsRead(messageIds: string[]) {

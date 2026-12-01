@@ -90,6 +90,10 @@ export interface ApiActions {
 
   "device:approve": { req: { deviceId: string }; res: { success: boolean } };
   "device:block": { req: { deviceId: string }; res: { success: boolean } };
+  "file:recover": {req:{fileId:string};res:{requested:number}};
+  "device:nearby": { req: void; res: {deviceId:string; hostname:string; ip:string; port:number}[] };
+  "device:logs": { req: void; res: { at: string; event: string; detail: string }[] };
+  "device:diagnostics": { req: void; res: {peerPort?:number; addresses:string[]} };
   "device:list": { req: void; res: DeviceInfo[] };
   "device:discover": { req: void; res: { success: boolean } };
   "device:syncNow": { req: void; res: { success: boolean } };
@@ -115,6 +119,7 @@ export interface ApiActions {
     };
     res: { success: boolean };
   };
+  "notification:subscribe-window": { req: void; res: { success: boolean } };
   "notification:test": {
     req: void;
     res: { success: boolean };
@@ -142,6 +147,7 @@ export interface ApiActions {
 }
 
 export interface ServerEvents {
+  "notification:custom": { title: string; body?: string; type: string };
   "app:error": { message: string; details?: unknown; timestamp: number };
   "app:success": { action: string; message: string };
   "app:loading": {

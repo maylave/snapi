@@ -1,3 +1,6 @@
+import { WebSocket } from "ws";
+import { queueAndroidNotification } from "../api/androidNotificationRoute.js";
+import { logDiagnostic } from "./diagnostics.js";
 import cp from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -128,6 +131,16 @@ class NotificationService {
     } catch {}
   }
 
+  private notificationWindows = new Set<WebSocket>();
+
+  subscribeWindow(socket: WebSocket) {
+    if (this.notificationWindows.has(socket)) return;
+    this.notificationWindows.add(socket);
+    socket.once("close", () => {
+      this.notificationWindows.delete(socket);
+    });
+  }
+
   async send(payload: NotificationPayload): Promise<boolean> {
     await this.init();
 
@@ -151,6 +164,11 @@ class NotificationService {
       return false;
     }
 
+    if (process.env.SNAPI_ANDROID_NOTIFICATION_TOKEN) {
+      queueAndroidNotification(payload.title, payload.body ?? "");
+      return true;
+    }
+
     const playSound = payload.sound !== undefined ? payload.sound : this.settings.sound;
     if (playSound) {
       this.playNotificationSound();
@@ -159,7 +177,20 @@ class NotificationService {
     // 3. Проверяем: запущен ли клиент WebSocket (Tauri окно / браузер)
     const clientCount = appServer.getClientCount();
 
-    if (clientCount > 0) {
+    if (process.platform === "win32" && (payload.type === "message" || payload.type === "system")) {
+      const window = [...this.notificationWindows].find(socket => socket.readyState === WebSocket.OPEN);
+      if (window) {
+        window.send(JSON.stringify({
+          event: "notification:custom",
+          data: { title: payload.title, body: payload.body, type: payload.type },
+        }), error => {
+          if (error) this.sendNativeWindowsToast(payload.title, payload.body, false);
+        });
+        logDiagnostic("notification.window.sent");
+      } else {
+        this.sendNativeWindowsToast(payload.title, payload.body, false);
+      }
+    } else if (clientCount > 0) {
       // Фронтенд или окно уведомления уже открыто — отправляем событие напрямую в Vue окно
       console.log(`[NotificationService] Отправка уведомления через открытый WebSocket (${clientCount} клиентов)`);
       appServer.notify("notification:custom", {
@@ -232,16 +263,17 @@ class NotificationService {
       return;
     }
 
-    const safeTitle = (title || "Snapi").replace(/'/g, "''");
-    const safeBody = (body || "").replace(/'/g, "''");
+    const safeTitle = Buffer.from(title || "Snapi", "utf8").toString("base64");
+    const safeBody = Buffer.from(body || "", "utf8").toString("base64");
 
     const psScript = `
 try {
+  $ErrorActionPreference = 'Stop'
   [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
   $template = [Windows.UI.Notifications.ToastNotificationManager]::GetTemplateContent([Windows.UI.Notifications.ToastTemplateType]::ToastText02)
   $textNodes = $template.GetElementsByTagName('text')
-  $textNodes.Item(0).InnerText = '${safeTitle}'
-  $textNodes.Item(1).InnerText = '${safeBody}'
+  $textNodes.Item(0).InnerText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${safeTitle}'))
+  $textNodes.Item(1).InnerText = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${safeBody}'))
 
   $audio = $template.CreateElement('audio')
   ${sound 
@@ -252,7 +284,7 @@ try {
   $toast = [Windows.UI.Notifications.ToastNotification]::new($template)
   $appId = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'
   [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($appId).Show($toast)
-} catch {}
+} catch { exit 1 }
 `;
 
     try {
@@ -262,6 +294,8 @@ try {
         stdio: "ignore",
         detached: true,
       });
+      proc.once("error", () => logDiagnostic("notification.windows.failed", "PowerShell launch"));
+      proc.once("exit", code => logDiagnostic(code === 0 ? "notification.windows.submitted" : "notification.windows.failed", String(code)));
       proc.unref();
     } catch (e) {
       console.warn("[NotificationService] Не удалось вызвать powershell toast:", e);

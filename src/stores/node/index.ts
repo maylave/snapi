@@ -1,3 +1,5 @@
+import {useSettingsStore} from '@/stores/settings'
+import {restoreLastChat} from '@/config/settingsDefinitions'
 // src/stores/node.ts
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
@@ -11,7 +13,9 @@ import { collectNodeIds, isDescendantNode } from './treeUtils'
 export const useNodeStore = defineStore('node', () => {
 	// --- STATE ---
 	const nodes = ref<AppNode[]>([])
-	const activeChatId = ref<string>('hello')
+	const activeChatId = ref<string>('')
+	let restoreChatId = useSettingsStore().get(restoreLastChat) ? localStorage.getItem('snapi.lastChat') : null
+	const chatSelection = ref(0)
 	const draggedNodeId = ref<string | null>(null)
 
 	// --- GETTERS ---
@@ -41,8 +45,12 @@ export const useNodeStore = defineStore('node', () => {
 	async function fetchNodes() {
 		try {
 			const serverNodes = await api.request('chat:load')
-			if (Array.isArray(serverNodes) && serverNodes.length > 0) {
+			if (Array.isArray(serverNodes)) {
 				nodes.value = serverNodes.map(mapChatNodeToAppNode)
+				const last = restoreChatId
+				restoreChatId = null
+				if (last && nodes.value.some(node => node.id === last && node.type === "chat")) void selectChat(last)
+				else if (activeChatId.value && !nodes.value.some(node => node.id === activeChatId.value)) void selectChat("")
 			}
 		} catch {
 			// Offline fallback
@@ -69,7 +77,11 @@ export const useNodeStore = defineStore('node', () => {
 	}
 
 	const selectChat = async (chatId: string) => {
+		restoreChatId = null
 		activeChatId.value = chatId
+		if (chatId) localStorage.setItem("snapi.lastChat", chatId)
+		else localStorage.removeItem("snapi.lastChat")
+		chatSelection.value++
 		const node = nodes.value.find(n => n.id === chatId)
 		if (node?.metaDate.chat) {
 			node.metaDate.chat.unreadCount = 0
@@ -77,13 +89,15 @@ export const useNodeStore = defineStore('node', () => {
 
 		const { useMessagesStore } = await import('@/stores/messages')
 		const messagesStore = useMessagesStore()
-		await messagesStore.loadMessages(chatId)
+		messagesStore.cancelEditMessage()
+		if (chatId) await messagesStore.loadMessages(chatId)
 	}
 
 	const createNode = async (params: {
 		label: string
 		type: 'folder' | 'chat'
 		parentId?: string | null
+		requireServer?: boolean
 	}) => {
 		const cleanLabel = params.label.trim()
 		if (!cleanLabel) return null
@@ -126,9 +140,14 @@ export const useNodeStore = defineStore('node', () => {
 
 			if (created?.id) {
 				localNode.id = String(created.id)
+			} else if (params.requireServer) {
+				throw Error("Сервер не вернул идентификатор чата")
 			}
 		} catch {
-			// Local-first сохранение
+			if (params.requireServer) {
+				nodes.value = nodes.value.filter(node => node.id !== tempId)
+				return null
+			}
 		}
 
 		if (localNode.type === 'chat') {
@@ -178,6 +197,7 @@ export const useNodeStore = defineStore('node', () => {
 		// Используем вынесенную функцию сбора ID
 		const toRemove = new Set(collectNodeIds(nodes.value, nodeId))
 		nodes.value = nodes.value.filter(n => !toRemove.has(n.id))
+		if (toRemove.has(activeChatId.value)) void selectChat("")
 
 		try {
 			await api.request('chat:delete', { id: nodeId })
@@ -220,6 +240,7 @@ export const useNodeStore = defineStore('node', () => {
 		nodes,
 		rootNodes,
 		activeChatId,
+		chatSelection,
 		draggedNodeId,
 		getChildren,
 		fetchNodes,

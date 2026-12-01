@@ -1,5 +1,6 @@
 <!-- src/components/modals/chat/imageModal.vue -->
 <script setup lang="ts">
+import { attachmentDownloadUrl } from "@/api/files";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import {
   X,
@@ -266,7 +267,7 @@ const downloadCurrent = () => {
   const url = currentItem.value.url;
   if (!url) return;
   const a = document.createElement("a");
-  a.href = url;
+  a.href = attachmentDownloadUrl(url);
   a.download = currentItem.value.title || `media_${Date.now()}`;
   document.body.appendChild(a);
   a.click();

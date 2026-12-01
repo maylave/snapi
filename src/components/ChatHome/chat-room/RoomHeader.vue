@@ -75,7 +75,7 @@ const clearSearch = (): void => {
 </script>
 
 <template>
-  <div class="py-5">
+  <div class="hdr-shell py-5">
     <div class="flex items-center gap-3">
       <div class="flex items-center"></div>
 
@@ -221,5 +221,14 @@ const clearSearch = (): void => {
 .hdr-clear:hover {
   color: var(--header-icon-hover);
   background: var(--header-hover);
+}
+</style>
+
+<style scoped>
+@media(max-width:767px){
+.hdr-shell{padding-left:38px}.hdr-shell>div{gap:6px}.hdr-shell>div>div:first-child{display:none}
+.hdr-title{min-width:0;flex:1;font-size:15px}.hdr-title>div:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hdr-shell>div>div:last-child{padding-right:0;flex:0 1 auto}
+.hdr-search-open{max-width:36vw}
 }
 </style>

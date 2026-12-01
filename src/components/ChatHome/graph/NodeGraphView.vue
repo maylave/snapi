@@ -322,10 +322,11 @@ onUnmounted(() => {
     <canvas
       ref="canvasRef"
       class="w-full h-full cursor-grab active:cursor-grabbing"
-      @mousedown="onMouseDown"
-      @mousemove="onMouseMove"
-      @mouseup="onMouseUp"
-      @mouseleave="onMouseUp"
+      @pointerdown="onMouseDown"
+      @pointermove="onMouseMove"
+      style="touch-action: none"
+      @pointerup="onMouseUp"
+      @pointerleave="onMouseUp" @pointercancel="onMouseUp"
       @dblclick="onDoubleClick"
       @wheel="onWheel"
     />

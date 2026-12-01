@@ -5,9 +5,9 @@ import ChatView from '@/components/ChatHome/layout/ChatView.vue'
 import { workspaceNavigation } from '@/components/ChatHome/layout/workspaceNavigation'
 import TypedChatView from './TypedChatView.vue'
 import { useNodeStore } from '@/stores/node'
-import HistoryBar from '@/components/ChatHome/historyBar/HistoryBar.vue'
 
 
+const emit=defineEmits<{conversation:[value:boolean]}>();
 const nodeStore = useNodeStore()
 const configuring = ref(false)
 const activeChat = computed(() =>
@@ -20,6 +20,9 @@ const chatType = computed(() => {
   return saved === "design" ? "constructor" : saved ?? "standard"
 })
 
+watch([configuring,chatType,activeChat],([editing,type,chat])=>{
+  emit("conversation",!chat || (!editing && type==="standard"));
+},{immediate:true});
 watch(() => nodeStore.activeChatId, () => { configuring.value = false })
 watch(workspaceNavigation, (request) => {
   if (!request || request.chatId !== nodeStore.activeChatId) return
@@ -28,7 +31,7 @@ watch(workspaceNavigation, (request) => {
 </script>
 
 <template>
-  <main class="relative h-screen w-full overflow-hidden bg-background">
+  <main class="relative h-full w-full overflow-hidden bg-background">
     <TypedChatView
         v-if="activeChat && configuring" :key="activeChat.id" :chat="activeChat" chat-type="constructor" @finished="configuring = false" />
       <TypedChatView v-else-if="activeChat && chatType !== 'standard'"
@@ -38,7 +41,5 @@ watch(workspaceNavigation, (request) => {
       />
       <ChatView v-else />
       <button v-if="activeChat && !configuring && chatType !== 'constructor'" class="absolute bottom-1 left-4 z-20 rounded-lg bg-(--menu-bg) px-3 py-1 text-xs text-on-surface" @click="configuring = true">Настроить экран</button>
-    <HistoryBar />
   </main>
 </template>
-
