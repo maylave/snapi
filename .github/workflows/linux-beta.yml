@@ -1,0 +1,58 @@
+name: Linux beta package
+
+on:
+  push:
+    branches: [v3]
+    paths:
+      - ".github/workflows/linux-beta.yml"
+      - "scripts/stage-linux.mjs"
+      - "src-tauri/tauri.linux.conf.json"
+      - "src-tauri/src/lib.rs"
+
+permissions:
+  contents: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential pkg-config libwebkit2gtk-4.1-dev librsvg2-dev xvfb
+      - name: Build Debian package with embedded backend
+        run: |
+          npm ci
+          npm ci --prefix server
+          node scripts/stage-linux.mjs
+          npx tauri build --bundles deb
+          mkdir -p artifacts
+          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20-Beta-Linux-amd64.deb
+          dpkg-deb --field artifacts/*.deb Package Version Architecture
+      - name: Install and verify backend startup
+        run: |
+          sudo apt-get install -y ./artifacts/Snapi-0.20-Beta-Linux-amd64.deb
+          export XDG_DATA_HOME="$(mktemp -d)"
+          xvfb-run -a /usr/bin/snapi-app > /tmp/snapi-linux.log 2>&1 &
+          for attempt in $(seq 1 40); do
+            config="$XDG_DATA_HOME/snapi/Snapi/port.json"
+            if [ -f "$config" ]; then
+              port=$(jq -r '.port' "$config")
+              if curl --fail --silent "http://127.0.0.1:$port/api/health" | jq -e '.app == "snapi"'; then
+                test -s "$XDG_DATA_HOME/snapi/Snapi/local.db"
+                exit 0
+              fi
+            fi
+            sleep 1
+          done
+          cat /tmp/snapi-linux.log
+          exit 1
+      - name: Attach verified package to existing beta release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.20.0-beta artifacts/Snapi-0.20-Beta-Linux-amd64.deb

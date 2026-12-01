@@ -64,11 +64,30 @@ const CREATE_NO_WINDOW: u32 = 0x08000000;
 #[allow(dead_code)]
 const DETACHED_PROCESS: u32 = 0x00000008;
 
+#[cfg(windows)]
 const ICON_BYTES: &[u8] = include_bytes!("../icons/icon.ico");
-#[cfg(not(mobile))]
+#[cfg(windows)]
 const SERVER_BYTES: &[u8] = include_bytes!("../binaries/snapi-server-x86_64-pc-windows-msvc.exe");
 
+#[cfg(target_os = "linux")]
+fn linux_data_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")))?;
+    Some(base.join("snapi"))
+}
+
 fn get_saved_port() -> u16 {
+    #[cfg(target_os = "linux")]
+    if let Some(base) = linux_data_dir() {
+        if let Ok(data) = std::fs::read_to_string(base.join("Snapi/port.json")) {
+            if let Ok(config) = serde_json::from_str::<serde_json::Value>(&data) {
+                if let Some(port) = config["port"].as_u64().and_then(|port| u16::try_from(port).ok()) {
+                    return port;
+                }
+            }
+        }
+    }
     if let Ok(app_data) = std::env::var("APPDATA") {
         let port_path = Path::new(&app_data).join("Snapi").join("port.json");
         if let Ok(data) = std::fs::read_to_string(&port_path) {
@@ -103,6 +122,7 @@ fn find_active_server_port() -> Option<u16> {
     None
 }
 
+#[cfg(windows)]
 fn find_server_binary() -> Option<PathBuf> {
     let current_exe = std::env::current_exe().ok()?;
     let exe_dir = current_exe.parent()?;
@@ -187,7 +207,7 @@ fn get_default_install_dir() -> String {
     }
 }
 
-#[cfg(not(mobile))]
+#[cfg(windows)]
 #[tauri::command]
 fn perform_installation(
     install_dir: String,
@@ -298,6 +318,22 @@ fn perform_installation(
     Ok(install_dir)
 }
 
+#[cfg(all(not(windows), not(mobile)))]
+#[tauri::command]
+fn perform_installation() -> Result<String, String> {
+    Err("Install Snapi using your operating system package manager.".into())
+}
+
+#[cfg(target_os = "linux")]
+fn linux_backend(app: &tauri::AppHandle) -> std::io::Result<std::process::Child> {
+    let dir = linux_data_dir().ok_or_else(|| std::io::Error::other("No user data directory"))?;
+    std::fs::create_dir_all(&dir)?;
+    let resource = app.path().resolve("backend/index.cjs", tauri::path::BaseDirectory::Resource)
+        .map_err(std::io::Error::other)?;
+    let node = std::env::current_exe()?.with_file_name("snapi-node");
+    Command::new(node).arg(resource).env("APPDATA", &dir).current_dir(dir).spawn()
+}
+
 #[tauri::command]
 fn launch_installed_app(install_dir: String) -> Result<(), String> {
     let app_exe = Path::new(&install_dir).join("snapi-app.exe");
@@ -379,6 +415,16 @@ pub fn run() {
             if let Some(active_port) = find_active_server_port() {
                 println!(">>> Backend server is ALREADY RUNNING on 127.0.0.1:{}, skipping launch.", active_port);
             } else {
+                #[cfg(target_os = "linux")]
+                if let Err(error) = linux_backend(app.handle()) {
+                    eprintln!("Snapi backend failed to start: {error}");
+                } else {
+                    for _ in 0..40 {
+                        if find_active_server_port().is_some() { break; }
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                }
+                #[cfg(windows)]
                 if let Some(bin_path) = find_server_binary() {
                     println!(">>> Launching detached background backend server: {:?}", bin_path);
                     let work_dir = bin_path.parent().unwrap_or(Path::new("."));
