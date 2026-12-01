@@ -1,4 +1,19 @@
-/* src/assets/styles/globals.css */
+/* Shared styles */
+
+html:has(#app > .home),
+html:has(#app > .home) body,
+#app:has(> .home) {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background-color: var(--color-background, #051424);
+}
+
+.home .custom-scrollbar {
+  overscroll-behavior: none;
+}
 
 /* ============================================
    GLOBAL SCROLLBAR STYLES
