@@ -74,7 +74,7 @@ watch(
           </aside>
 
           <main
-            class="flex-1 rounded-[var(--radius-lg)] overflow-y-auto custom-scrollbar"
+            class="min-w-0 flex-1 rounded-[var(--radius-lg)] overflow-x-hidden overflow-y-auto custom-scrollbar"
             style="background-color: color-mix(in srgb, var(--color-surface-container-high) var(--transparent-settings), transparent);"
           >
             <SettingsContent :active-tab="activeTab" />

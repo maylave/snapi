@@ -3,10 +3,7 @@ import type { SettingDefinition } from "@/types/settings";
 import UiToggle from "@/components/ui/UiToggle.vue";
 import UiInput from "@/components/ui/UiInput.vue";
 import UiSelect from "@/components/ui/UiSelect.vue";
-import DeviceSettingsList from "@/components/modals/settings/DeviceSettingsList.vue";
 import UiSlider from "@/components/ui/UiSlider.vue";
-import { RefreshCw, Link2 } from "lucide-vue-next";
-import { api } from "@/api/client";
 
 // Замените на ваши реальные кастомные компоненты при необходимости:
 // import DeviceListComponent from '@/components/settings/DeviceListComponent.vue'
@@ -80,27 +77,7 @@ export const deviceSettings: SettingDefinition[] = [
     defaultValue: false,
     category: "device",
     group: "Другие устройства и синхронизация",
-    component: DeviceSettingsList,
-    actions: [
-      {
-        label: "Найти устройства",
-        icon: RefreshCw,
-        onClick: async () => {
-          await api.request("device:discover");
-        },
-      },
-      {
-        label: "Синхронизировать сейчас",
-        icon: Link2,
-        primary: true,
-        onClick: async (_, updateValue) => {
-          const res = await api.request("device:syncNow");
-          if (res && typeof res === "object") {
-            updateValue(true);
-          }
-        },
-      },
-    ],
+
   },
 
   // --- 3. Лимит размера передаваемых файлов ---

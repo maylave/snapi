@@ -96,14 +96,18 @@ const {
 } = useChatInput({
   // 🌟 Убрали modelValue, так как теперь он в Pinia
   onSend: (payload) => emit("send", payload),
-  onUploadFiles: (files) => {
-    for (const file of files) {
-      inputStore.addAttachment({
-        id: crypto.randomUUID(), kind: "file", title: file.name, file,
-      });
-    }
-  },
+  onUploadFiles: addFiles,
 });
+
+function addFiles(files: File[]) {
+  for (const file of files) {
+    inputStore.addAttachment({
+      id: crypto.randomUUID(), kind: "file", title: file.name, file,
+    });
+  }
+}
+
+defineExpose({ addFiles });
 
 const handleConfirmPlugin = (panelId: string, payload: any) => {
   const pluginDef = pluginRegistry.get("input-panels", panelId);
@@ -490,7 +494,8 @@ const onPanelConfirm = (payload: any) => {
     </Transition>
 
     <!-- 4. ОСНОВНОЕ ПОЛЕ ВВОДА -->
-    <div class="ci-root relative group">
+    <div class="ci-root relative group"
+      :class="{ 'ci-menu-open': isMenuOpen || showBigPicker || activePanel, 'ci-modal-open': modal.activeId }">
       <div
         class="ci-glass absolute inset-0 transition-all"
         :class="{
@@ -551,6 +556,9 @@ const onPanelConfirm = (payload: any) => {
                 ? 'Редактируйте сообщение...'
                 : placeholder || 'Напишите сообщение...'
             "
+            :spellcheck="!inlineCodeState.isCode"
+            :autocorrect="inlineCodeState.isCode ? 'off' : 'on'"
+            :autocapitalize="inlineCodeState.isCode ? 'off' : 'sentences'"
             rows="1"
             class="ci-textarea w-full bg-transparent focus:outline-none leading-relaxed resize-none overflow-y-auto break-words whitespace-pre-wrap"
           ></textarea>
@@ -627,11 +635,38 @@ const onPanelConfirm = (payload: any) => {
     inset 0 -1px 2px rgba(0, 0, 0, 0.2);
   border-radius: 20px;
 }
+.ci-root {
+  --ci-base: var(--input-bg, rgba(15, 23, 42, 0.45));
+  --ci-surface: var(--color-surface-container, #172536);
+  --ci-solid: 0%;
+  --ci-state-blur: var(--input-blur, 24px);
+}
+.ci-root:focus-within { --ci-solid: 20%; }
+.ci-root.ci-menu-open {
+  --ci-solid: 65%;
+  --ci-state-blur: 30px;
+}
+.ci-root.ci-modal-open {
+  --ci-solid: 82%;
+  --ci-state-blur: 32px;
+}
+@media (max-width: 767px) {
+  .ci-root { --ci-solid: 30%; --ci-state-blur: 13px; }
+  .ci-root .ci-glass {
+    background-image: linear-gradient(155deg, rgb(255 255 255 / 14%), transparent 50%);
+    backdrop-filter: blur(var(--ci-state-blur)) saturate(135%);
+    -webkit-backdrop-filter: blur(var(--ci-state-blur)) saturate(135%);
+  }
+  .ci-root:focus-within { --ci-solid: 62%; }
+  .ci-root.ci-menu-open { --ci-solid: 82%; --ci-state-blur: 18px; }
+  .ci-root.ci-modal-open { --ci-solid: 94%; }
+}
 .ci-glass {
-  background-color: var(--input-bg, rgba(15, 23, 42, 0.45));
+  background-color: var(--ci-base);
+  background-color: color-mix(in srgb, var(--ci-base), var(--ci-surface) var(--ci-solid));
   border: 1px solid var(--input-border, rgba(255, 255, 255, 0.1));
-  backdrop-filter: blur(var(--input-blur, 24px));
-  -webkit-backdrop-filter: blur(var(--input-blur, 24px));
+  backdrop-filter: blur(var(--ci-state-blur));
+  -webkit-backdrop-filter: blur(var(--ci-state-blur));
   box-shadow:
     var(--input-shadow, 0 8px 32px rgba(0, 0, 0, 0.3)),
     inset 0 2px 4px rgba(255, 255, 255, 0.05),

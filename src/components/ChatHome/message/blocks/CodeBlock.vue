@@ -45,7 +45,7 @@ const language = computed(
 );
 const title = computed(() => props.block.fileName ?? language.value);
 
-// 🌟 ЗАЩИТА: Гарантируем, что code всегда строка, предотвращая TypeError с .split()
+
 const safeCode = computed(() => {
   const block = props.block as any;
 
@@ -87,6 +87,7 @@ const copy = async () => {
 const openModalCode = () => {
   modal.toggle("code-modal", {
     code: safeCode.value,
+    title: title.value,
     language: language.value,
   });
 };
@@ -96,14 +97,14 @@ const actionBtn =
 
 <template>
   <div
-    class="w-full min-w-0 overflow-hidden bg-bg-(--msg-bg-own)/50 rounded-xl border border-white/10"
+    class="w-full min-w-0 overflow-hidden "
   >
     <div class="flex h-8 items-center justify-between pr-1 pl-3 bg-black/20">
       <div class="flex min-w-0 items-center gap-2">
         <FileCode2 class="size-3.5 shrink-0 text-sky-400 opacity-90" />
-        <p class="truncate text-xs font-medium text-white/90 font-mono">
+        <button type="button" class="truncate text-xs font-medium text-white/90 font-mono" title="Открыть код" @click.stop="openModalCode">
           {{ title }}
-        </p>
+        </button>
       </div>
 
       <div ref="actionsRoot" class="flex items-center gap-0.5 relative">

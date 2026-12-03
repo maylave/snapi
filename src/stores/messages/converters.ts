@@ -108,7 +108,7 @@ export const buildContentFromPayload = async (payload: {
   text: string;
   attachments: ChatAttachment[];
 }): Promise<AnyMessageContent[]> => {
-  const text = payload.text.trim();
+  const text = payload.text;
 
   const attachments = await Promise.all(
     payload.attachments.map(async (att): Promise<AnyMessageContent | null> => {
@@ -161,7 +161,7 @@ export const buildContentFromPayload = async (payload: {
   );
 
   return [
-    ...(text
+    ...(text.trim()
       ? parseMessageContentWithCode(text).map((b) => {
           if (b.type === "code" && b.code) {
             return {

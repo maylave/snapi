@@ -17,6 +17,40 @@ const messagesStore = useMessagesStore();
 const nodeStore = useNodeStore();
 const chatSettingsStore = useChatSettingsStore();
 
+const chatInput = ref<InstanceType<typeof ChatInput>>();
+const dragDepth = ref(0);
+
+function isFileDrag(event: DragEvent) {
+  return event.dataTransfer?.types.includes("Files") === true;
+}
+
+function enterFileDrop(event: DragEvent) {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  dragDepth.value++;
+}
+
+function leaveFileDrop(event: DragEvent) {
+  if (!isFileDrag(event)) return;
+  dragDepth.value = Math.max(0, dragDepth.value - 1);
+}
+
+function allowFileDrop(event: DragEvent) {
+  if (!isFileDrag(event)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = sending.value ? "none" : "copy";
+}
+
+function attachDroppedFiles(event: DragEvent) {
+  if (!isFileDrag(event) && !event.dataTransfer?.files.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  dragDepth.value = 0;
+  if (!sending.value && event.dataTransfer) {
+    chatInput.value?.addFiles(Array.from(event.dataTransfer.files));
+  }
+}
+
 const inputWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
 
 const handleSend = async (payload?: {
@@ -58,7 +92,9 @@ const handleSend = async (payload?: {
 </script>
 
 <template>
-  <div class="relative h-full w-full">
+  <div class="relative h-full w-full"
+    @dragenter="enterFileDrop" @dragleave="leaveFileDrop"
+    @dragover="allowFileDrop" @drop.capture="attachDroppedFiles">
     <div class="relative isolate h-full w-full">
       <ChatRoom v-if="nodeStore.activeChatId" />
       <div v-else class="grid h-full place-content-center px-6 text-center text-on-surface">
@@ -77,8 +113,12 @@ const handleSend = async (payload?: {
         :class="inputWidthClass"
       >
         <p v-if="failed" role="alert" class="mb-2 rounded-lg bg-(--menu-bg) p-2 text-on-surface">Не удалось отправить сообщение. <button class="underline" @click="handleSend(failed)">Повторить</button></p>
-        <ChatInput :inert="sending" @send="handleSend" v-model="text" />
+        <ChatInput ref="chatInput" :inert="sending" @send="handleSend" v-model="text" />
       </div>
+    </div>
+    <div v-if="dragDepth > 0 && !sending" role="status"
+      class="pointer-events-none absolute inset-3 z-50 grid place-items-center rounded-2xl border-2 border-dashed border-(--color-accent) bg-(--color-surface-container)/90 px-4 text-center text-on-surface">
+      <span class="rounded-xl bg-(--menu-bg) px-4 py-3 font-medium">Отпусти файлы, чтобы прикрепить их</span>
     </div>
   </div>
 </template>

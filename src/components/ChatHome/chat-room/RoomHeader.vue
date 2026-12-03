@@ -1,64 +1,117 @@
+
 <!-- src/components/ChatHome/chat/ChatHeader.vue -->
+
 <script setup lang="ts">
-import { ref, computed } from "vue";
-import { BellRing, Settings as SettingsIcon } from "lucide-vue-next";
+import { ref, computed, onBeforeUnmount } from "vue";
+import { ArrowLeft, Search, X } from "lucide-vue-next";
+
 import { useAppStore } from "@/stores/appLayout";
 import { useNodeStore } from "@/stores/node";
 import { useModalStore } from "@/stores/appModal";
-import { api } from "@/api/client";
+
 import UiNodeAvatar from "@/components/ui/UiNodeAvatar.vue";
 
-interface Props {
+// ========================================
+// PROPS
+// ========================================
 
+interface Props {
   title?: string;
 }
 
 const props = defineProps<Props>();
 
+// ========================================
+// STORES
+// ========================================
+
 const appStore = useAppStore();
 const nodeStore = useNodeStore();
 const modalStore = useModalStore();
 
+// ========================================
+// MOBILE
+// ========================================
+
+const media = window.matchMedia("(max-width: 767px)");
+const mobile = ref(media.matches);
+
+const drawerOpen = computed(
+  () =>
+    mobile.value &&
+    (
+      appStore.isLeftSidebarOpen ||
+      appStore.isRightSidebarOpen
+    )
+);
+
+const conversation = computed(
+  () => !!nodeStore.activeChatId
+);
+
+const updateMobile = (event: MediaQueryListEvent) => {
+  mobile.value = event.matches;
+};
+
+media.addEventListener("change", updateMobile);
+
+onBeforeUnmount(() => {
+  media.removeEventListener("change", updateMobile);
+});
+
+// ========================================
+// NAVIGATION
+// ========================================
+
+const returnToChats = (): void => {
+  if (!mobile.value) return;
+
+  if (modalStore.activeId) {
+    modalStore.close();
+    return;
+  }
+
+  appStore.setRightSidebar(false);
+  appStore.setLeftSidebar(true);
+};
+
+const toggleRightInfo = (): void => {
+  appStore.toggleRightSidebar();
+};
+
+// ========================================
+// ACTIVE CHAT
+// ========================================
 
 const activeNode = computed(() =>
   nodeStore.nodes.find(
-    (n) => n.id === nodeStore.activeChatId && n.type === "chat",
-  ),
+    (node) =>
+      node.id === nodeStore.activeChatId &&
+      node.type === "chat"
+  )
 );
-const chatMeta = computed(() => activeNode.value?.metaDate.chat);
+
+const chatMeta = computed(
+  () => activeNode.value?.metaDate?.chat
+);
+
 const displayTitle = computed(
-  () => props.title ?? activeNode.value?.label ?? "Чат",
+  () => props.title ?? activeNode.value?.label ?? "Чат"
 );
 
-
-const layout = {
-  toggleRightInfo: () => {
-    console.log("Toggle right info");
-  },
-};
+// ========================================
+// SEARCH
+// ========================================
 
 const searchQuery = ref("");
 const isSearchFocused = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 
-const isTestingNotification = ref(false);
-
-const handleTestNotification = async () => {
-  if (isTestingNotification.value) return;
-  isTestingNotification.value = true;
-  try {
-    await api.request("notification:test");
-  } catch (e) {
-    console.error("Ошибка проверки уведомления:", e);
-  } finally {
-    setTimeout(() => {
-      isTestingNotification.value = false;
-    }, 1500);
-  }
-};
-
-const isExpanded = (): boolean =>
-  isSearchFocused.value || searchQuery.value.length > 0;
+const isExpanded = computed(
+  () =>
+    isSearchFocused.value ||
+    searchQuery.value.length > 0
+);
 
 const activateSearch = (): void => {
   searchInput.value?.focus();
@@ -70,165 +123,261 @@ const handleSearch = (): void => {
 
 const clearSearch = (): void => {
   searchQuery.value = "";
+  handleSearch();
   searchInput.value?.focus();
 };
+
+const closeSearch = (): void => {
+  searchQuery.value = "";
+  handleSearch();
+  searchInput.value?.blur();
+  isSearchFocused.value = false;
+};
+
+// ========================================
+// COMMON TAILWIND STYLES
+// ========================================
+
+const glassClass = `
+  liquid-glass
+  box-border
+  flex items-center
+  h-12
+  rounded-full
+  border
+  border-[var(--header-border)]
+  bg-[var(--header-glass-bg)]
+  text-[var(--header-text)]
+  backdrop-blur-xl
+  shadow-md
+  transition-all
+  duration-[var(--header-anim,250ms)]
+  ease-out
+  motion-reduce:transition-none
+`;
+
+const hoverClass = `
+  hover:bg-[color-mix(in_srgb,var(--header-glass-bg),var(--header-hover))]
+  active:bg-[var(--header-glass-bg-focus)]
+  active:border-[var(--header-border-focus)]
+  focus-visible:outline-2
+  focus-visible:outline-[var(--header-border-focus)]
+  focus-visible:outline-offset-2
+`;
+
+const iconClass = `
+  shrink-0
+  text-[var(--header-icon)]
+  transition-colors
+  duration-200
+  motion-reduce:transition-none
+`;
 </script>
 
 <template>
-  <div class="hdr-shell py-5">
-    <div class="flex items-center gap-3">
-      <div class="flex items-center"></div>
+  <header
+    class="w-full min-w-0 px-2 py-3 md:px-0 md:py-5"
+  >
+    <div
+      class="flex w-full min-w-0 items-center gap-1.5 md:gap-3"
+    >
+
+      <!-- BACK BUTTON -->
+
+      <button
+        v-if="mobile && !drawerOpen && conversation"
+        type="button"
+        :class="[glassClass, hoverClass]"
+        class="
+          size-12 shrink-0
+          justify-center
+          cursor-pointer
+          active:scale-95
+        "
+        aria-label="Назад к чатам"
+        title="Назад к чатам"
+        @click="returnToChats"
+      >
+        <ArrowLeft
+          :size="22"
+          :stroke-width="2"
+          :class="iconClass"
+        />
+      </button>
+
+      <!-- CHAT TITLE -->
 
       <h3
-        @click="appStore.toggleRightSidebar"
-        class="liquid-glass hdr-title relative font-medium text-headline-md tracking-tight py-3 rounded-xl w-full overflow-hidden cursor-pointer flex items-center"
+        :class="[glassClass, hoverClass]"
+        class="
+          relative
+          m-0 min-w-0 flex-1
+          gap-2 md:gap-3
+          p-[3px] pr-4
+          overflow-hidden
+          cursor-pointer
+          text-[15px] md:text-base
+          font-medium
+          tracking-tight
+          select-none
+        "
+        role="button"
+        tabindex="0"
+        :aria-expanded="appStore.isRightSidebarOpen"
+        @click="toggleRightInfo"
+        @keydown.enter.prevent="toggleRightInfo"
+        @keydown.space.prevent="toggleRightInfo"
       >
-    
-        <UiNodeAvatar
-          class="absolute top-1 left-1 border border-white/10 z-25"
-          :label="displayTitle"
-          :icon="chatMeta?.icon"
-          :color="chatMeta?.iconColor"
-          :image-url="chatMeta?.avatarUrl"
-          :size="40"
-        />
-        <div class="relative pl-14">{{ displayTitle }}</div>
+
+        <!-- AVATAR -->
+
+        <div
+          class="
+            flex size-10 shrink-0
+            items-center justify-center
+            overflow-hidden rounded-full
+            border border-white/10
+          "
+        >
+          <UiNodeAvatar
+            class="!rounded-full"
+            :label="displayTitle"
+            :icon="chatMeta?.icon"
+            :color="chatMeta?.iconColor"
+            :image-url="chatMeta?.avatarUrl"
+            :size="40"
+          />
+        </div>
+
+        <!-- TITLE -->
+
+        <span class="min-w-0 flex-1 truncate">
+          {{ displayTitle }}
+        </span>
+
       </h3>
 
-      <div class="relative flex-1 flex items-center justify-end pr-10 gap-3">
-       
-        <div
-          @click="activateSearch"
-          class="liquid-glass hdr-search flex items-center gap-2 h-12 px-2.5 rounded-full border backdrop-blur-xl overflow-hidden cursor-text"
-          :class="[
-            isExpanded() ? 'hdr-search-open pr-3' : '',
-            isSearchFocused ? 'hdr-search-focus' : '',
-          ]"
+      <!-- SEARCH -->
+
+      <div
+        :class="[
+          glassClass,
+          isExpanded
+            ? `
+              w-[var(--header-search-width-open,280px)]
+              max-w-[36vw] md:max-w-none
+              pr-1.5 md:pr-3
+            `
+            : `
+              w-12
+              md:w-[var(--header-search-width,48px)]
+            `,
+          isSearchFocused
+            ? `
+              !bg-[var(--header-glass-bg-focus)]
+              !border-[var(--header-border-focus)]
+              !shadow-[0_10px_15px_var(--header-glow-focus)]
+            `
+            : `
+              hover:bg-[color-mix(in_srgb,var(--header-glass-bg),var(--header-hover))]
+            `
+        ]"
+        class="
+          relative min-w-0 shrink-0
+          overflow-hidden cursor-text
+        "
+        @click="activateSearch"
+      >
+
+        <!-- SEARCH ICON -->
+
+        <button
+          type="button"
+          class="
+            flex h-full shrink-0
+            items-center justify-center
+            rounded-full
+            cursor-pointer
+            bg-transparent
+            transition-all duration-200
+            motion-reduce:transition-none
+          "
+          :class="
+            isExpanded
+              ? 'w-8 md:w-[46px]'
+              : 'w-[46px]'
+          "
+          aria-label="Поиск по чату"
+          @click.stop="activateSearch"
         >
-          <svg
-            class="hdr-icon w-5 h-5 flex-shrink-0 transition-colors duration-200"
-            :class="{ 'hdr-icon-active': isSearchFocused }"
-            fill="none"
-            stroke="currentColor"
-            viewBox="0 0 24 24"
-          >
-            <path
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              stroke-width="2"
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
-            />
-          </svg>
-
-          <input
-            ref="searchInput"
-            v-model="searchQuery"
-            @input="handleSearch"
-            @focus="isSearchFocused = true"
-            @blur="isSearchFocused = false"
-            type="text"
-            placeholder="Поиск по чату..."
-            class="hdr-input min-w-0 bg-transparent focus:outline-none text-sm transition-opacity duration-200"
-            :class="
-              isExpanded()
-                ? 'flex-1 opacity-100 delay-100'
-                : 'w-0 opacity-0 pointer-events-none'
-            "
+          <Search
+            :size="20"
+            :stroke-width="2"
+            :class="[
+              iconClass,
+              isSearchFocused
+                ? '!text-[var(--header-icon-active)]'
+                : ''
+            ]"
           />
+        </button>
 
-          <button
-            v-if="searchQuery"
-            @click.stop="clearSearch"
-            class="hdr-icon hdr-clear flex-shrink-0 p-1 rounded-full transition-colors"
-          >
-            <svg
-              class="w-4 h-4"
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                stroke-width="2"
-                d="M6 18L18 6M6 6l12 12"
-              />
-            </svg>
-          </button>
-        </div>
+        <!-- SEARCH INPUT -->
+
+        <input
+          ref="searchInput"
+          v-model="searchQuery"
+          type="text"
+          placeholder="Поиск по чату..."
+          aria-label="Поиск по чату"
+          autocomplete="off"
+          class="
+            w-0 min-w-0
+            border-0 bg-transparent p-0
+            outline-none
+            text-[13px] md:text-sm
+            text-[var(--header-text)]
+            placeholder:text-[var(--header-placeholder)]
+            transition-opacity duration-200
+            motion-reduce:transition-none
+          "
+          :class="
+            isExpanded
+              ? 'flex-1 opacity-100 delay-75'
+              : 'pointer-events-none opacity-0'
+          "
+          @input="handleSearch"
+          @focus="isSearchFocused = true"
+          @blur="isSearchFocused = false"
+          @keydown.esc.stop="closeSearch"
+        />
+
+        <!-- CLEAR BUTTON -->
+
+        <button
+          v-if="searchQuery"
+          type="button"
+          aria-label="Очистить поиск"
+          class="
+            flex size-[22px] md:size-[26px]
+            shrink-0 items-center justify-center
+            rounded-full
+            cursor-pointer
+            bg-transparent
+            text-[var(--header-icon)]
+            hover:text-[var(--header-icon-hover)]
+            hover:bg-[var(--header-hover)]
+            active:scale-90
+            transition-all duration-200
+            motion-reduce:transition-none
+          "
+          @click.stop="clearSearch"
+        >
+          <X :size="16" />
+        </button>
+
       </div>
+
     </div>
-  </div>
+  </header>
 </template>
-
-<style scoped>
-
-.hdr-title {
-  color: var(--header-text);
-  background: var(--header-glass-bg);
-  border: 1px solid var(--header-border);
-  transition:
-    background-color var(--header-anim) ease-out,
-    border-color var(--header-anim) ease-out;
-}
-.hdr-title:hover {
-  background: color-mix(in srgb, var(--header-glass-bg), var(--header-hover));
-}
-
-/* Поиск */
-.hdr-search {
-  width: var(--header-search-width);
-  background: var(--header-glass-bg);
-  border-color: var(--header-border);
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
-  transition:
-    width var(--header-anim) ease-out,
-    background-color var(--header-anim) ease-out,
-    border-color var(--header-anim) ease-out,
-    box-shadow var(--header-anim) ease-out;
-}
-
-.hdr-search-open {
-  width: var(--header-search-width-open);
-}
-
-.hdr-search-focus {
-  background: var(--header-glass-bg-focus);
-  border-color: var(--header-border-focus);
-  box-shadow: 0 10px 15px var(--header-glow-focus);
-}
-
-.hdr-icon {
-  color: var(--header-icon);
-}
-
-.hdr-icon-active {
-  color: var(--header-icon-active);
-}
-
-.hdr-input {
-  color: var(--header-text);
-}
-
-.hdr-input::placeholder {
-  color: var(--header-placeholder);
-}
-
-.hdr-clear {
-  color: var(--header-icon);
-}
-
-.hdr-clear:hover {
-  color: var(--header-icon-hover);
-  background: var(--header-hover);
-}
-</style>
-
-<style scoped>
-@media(max-width:767px){
-.hdr-shell{padding-left:38px}.hdr-shell>div{gap:6px}.hdr-shell>div>div:first-child{display:none}
-.hdr-title{min-width:0;flex:1;font-size:15px}.hdr-title>div:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.hdr-shell>div>div:last-child{padding-right:0;flex:0 1 auto}
-.hdr-search-open{max-width:36vw}
-}
-</style>

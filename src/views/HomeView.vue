@@ -128,17 +128,14 @@ watch(()=>route.query.screen,(screen,previous)=>{
         <polyline points="9 18 15 12 9 6"></polyline>
       </svg>
     </button>
-   
-    <button v-if="mobile && !drawerOpen && conversation" type="button" class="mobile-back"
-      aria-label="Назад к чатам" @click="returnToChats"><ArrowLeft :size="20"/></button>
-    <!-- ЛЕВЫЙ САЙДБАР -->
-    <button v-if="mobile && appStore.isRightSidebarOpen" class="drawer-shade" aria-label="Закрыть панель" @click="closeDrawers"/>
+
+
     <LayoutSidebar class="home-left relative z-10 flex-shrink-0" :inert="mobile && !appStore.isLeftSidebarOpen" />
 
     <!-- ГЛАВНАЯ ЗОНА (ЧАТ) -->
     <LayoutMain @conversation="conversation=$event" @mode-selected="mobile && closeDrawers()" :inert="drawerOpen" class="relative z-10 min-w-0 flex-1 bg-transparent" />
 
-    <!-- ПРАВЫЙ САЙДБАР (ИНФОРМАЦИЯ) -->
+
     <RightSidebar :inert="mobile && !appStore.isRightSidebarOpen" class="home-right relative z-10 flex-shrink-0" />
 
     <nav v-show="showPhoneNav" class="phone-nav" :data-tab="modal.activeId === 'settings' ? settingsTab : 'chats'" aria-label="Навигация Snapi">
@@ -150,7 +147,7 @@ watch(()=>route.query.screen,(screen,previous)=>{
     <PeerIndicator v-if="!appStore.isRightSidebarOpen && !modal.activeId" class="home-peer-indicator"/>
     <ContexMenu />
 
-    
+
     <ModalHost />
   </div>
 </template>
@@ -181,7 +178,7 @@ watch(()=>route.query.screen,(screen,previous)=>{
 .home-left,.home-right{position:absolute;inset-block:0;height:auto;z-index:32;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom);background-color:var(--color-surface-container);transition:transform .22s ease,visibility .22s}
 .home-left,.home-left.is-hidden{left:0;border-right:0;width:100%!important}.home-right,.home-right.is-hidden{right:0;width:min(90vw,340px)!important}
 @supports (backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px)){
-.home-left,.home-right,.phone-nav{background:color-mix(in srgb,var(--color-surface-container) 72%,transparent);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px)}
+.home-left,.home-right,.phone-nav{background:linear-gradient(155deg,rgb(255 255 255 / 12%),transparent 55%),color-mix(in srgb,var(--color-surface-container) 64%,transparent);-webkit-backdrop-filter:blur(14px) saturate(135%);backdrop-filter:blur(14px) saturate(135%)}
 }
 .with-phone-nav .home-left,.with-phone-nav .home-right,.with-phone-nav>.min-w-0{padding-bottom:var(--phone-nav-height)}
 .home-left.is-hidden{transform:translateX(-100%);visibility:hidden}.home-right.is-hidden{transform:translateX(100%);visibility:hidden}

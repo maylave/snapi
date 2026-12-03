@@ -119,7 +119,7 @@ const openViewer = () => {
 
 <template>
   <div
-    class="group/img relative overflow-hidden max-w-[280px] sm:max-w-[340px] rounded-xl cursor-pointer"
+    class="group/img relative overflow-hidden max-w-[280px] sm:max-w-[340px] cursor-pointer"
     @click="!failed && !recovering && openViewer()"
   >
     <img

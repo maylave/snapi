@@ -94,6 +94,15 @@ export const useSettingsStore = defineStore("settings", () => {
     { immediate: true },
   );
 
+  watch(
+    () => [values.value.liquid_glass_enabled, values.value.input_glow_enabled],
+    ([glass, glow]) => {
+      document.documentElement.classList.toggle("no-glass", glass === false);
+      document.documentElement.classList.toggle("no-input-glow", glow === false);
+    },
+    { immediate: true },
+  );
+
   const get = (def: SettingDefinition): SettingValue => {
     if (def.css) {
       const name = cssVars(def)[0];

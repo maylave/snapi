@@ -1,14 +1,8 @@
-name: Linux beta package
+name: Linux release package
 
 on:
   push:
-    branches: [v3]
-    paths:
-      - ".github/workflows/linux-beta.yml"
-      - "src/assets/globals.css"
-      - "scripts/stage-linux.mjs"
-      - "src-tauri/tauri.linux.conf.json"
-      - "src-tauri/src/lib.rs"
+    tags: [v0.20.4]
 
 permissions:
   contents: write
@@ -33,11 +27,11 @@ jobs:
           node scripts/stage-linux.mjs
           npx tauri build --bundles deb
           mkdir -p artifacts
-          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20-Beta-Linux-amd64.deb
+          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20.4-Linux-amd64.deb
           dpkg-deb --field artifacts/*.deb Package Version Architecture
       - name: Install and verify backend startup
         run: |
-          sudo apt-get install -y ./artifacts/Snapi-0.20-Beta-Linux-amd64.deb
+          sudo apt-get install -y ./artifacts/Snapi-0.20.4-Linux-amd64.deb
           export XDG_DATA_HOME="$(mktemp -d)"
           xvfb-run -a /usr/bin/snapi-app > /tmp/snapi-linux.log 2>&1 &
           for attempt in $(seq 1 40); do
@@ -56,4 +50,4 @@ jobs:
       - name: Attach verified package to existing beta release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.20.0-beta artifacts/Snapi-0.20-Beta-Linux-amd64.deb --clobber
+        run: gh release upload v0.20.4 artifacts/Snapi-0.20.4-Linux-amd64.deb

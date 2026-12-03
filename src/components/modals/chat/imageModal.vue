@@ -317,7 +317,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="fixed inset-0 z-50 flex flex-col bg-(--bg-modal-overlay) backdrop-blur-xl select-none overflow-hidden animate-fadeIn"
+    class="media-safe-area fixed inset-0 z-50 flex flex-col bg-(--bg-modal-overlay) backdrop-blur-xl select-none overflow-hidden animate-fadeIn"
     @wheel="handleWheel"
     @touchstart="handleTouchStart"
     @touchmove="handleTouchMove"
@@ -355,7 +355,7 @@ onBeforeUnmount(() => {
             type="button"
             @click="zoomOut"
             :disabled="scale <= 0.5"
-            class="size-8 sm:size-9 rounded-xl flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent transition-all"
+            class="hidden sm:flex size-8 sm:size-9 rounded-xl items-center justify-center text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent transition-all"
             title="Уменьшить (-)"
           >
             <ZoomOut class="w-4 h-4" />
@@ -365,7 +365,7 @@ onBeforeUnmount(() => {
           <button
             type="button"
             @click="resetTransform"
-            class="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] font-mono text-white/80 border border-white/10 transition-colors"
+            class="hidden sm:flex px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[11px] font-mono text-white/80 border border-white/10 transition-colors"
             title="Сбросить масштаб (0)"
           >
             {{ Math.round(scale * 100) }}%
@@ -375,7 +375,7 @@ onBeforeUnmount(() => {
             type="button"
             @click="zoomIn"
             :disabled="scale >= 4"
-            class="size-8 sm:size-9 rounded-xl flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent transition-all"
+            class="hidden sm:flex size-8 sm:size-9 rounded-xl items-center justify-center text-white/70 hover:text-white hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent transition-all"
             title="Увеличить (+)"
           >
             <ZoomIn class="w-4 h-4" />
@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           @click="downloadCurrent"
-          class="size-8 sm:size-9 rounded-xl flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-all"
+          class="size-11 sm:size-9 rounded-xl flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-all"
           title="Скачать файл"
         >
           <Download class="w-4 h-4" />
@@ -417,7 +417,7 @@ onBeforeUnmount(() => {
         <button
           type="button"
           @click="closeModal"
-          class="size-8 sm:size-9 ml-1 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all shadow-sm"
+          class="size-11 sm:size-9 ml-1 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center transition-all shadow-sm"
           title="Закрыть (Esc)"
         >
           <X class="w-4 h-4" />
@@ -544,5 +544,17 @@ onBeforeUnmount(() => {
 .custom-scrollbar::-webkit-scrollbar-thumb {
   background: rgba(255, 255, 255, 0.2);
   border-radius: 4px;
+}
+</style>
+
+<style scoped>
+.media-safe-area {
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+@media (max-width: 639px) {
+  .media-safe-area {
+    padding-top: max(12px, env(safe-area-inset-top));
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
 }
 </style>

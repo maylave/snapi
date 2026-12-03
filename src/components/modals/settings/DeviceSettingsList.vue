@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import {computed,onMounted,onUnmounted,ref} from "vue";
+import {computed,onMounted,onUnmounted,ref,watch,watchEffect} from "vue";
 import {ArrowLeftRight, CircleCheck, CircleDot, CircleOff, ShieldAlert, Smartphone} from "lucide-vue-next";
 import {openUrl} from "@tauri-apps/plugin-opener";
+import {useModalStore} from "@/stores/appModal";
+import {SnapiQR} from "@/utils/snapiQr";
 import {api} from "@/api/client";
 import type {ApiActions,DeviceInfo} from "@/api/protocol";
 import UiButton from "@/components/ui/UiButton.vue";
@@ -66,7 +68,7 @@ async function refresh(){
   const revision=++refreshId;
   const [saved,found,diagnostics]=await Promise.allSettled([
     api.request("device:list"),api.request("device:nearby"),
-    props.diagnostics ? api.request("device:diagnostics") : Promise.resolve(undefined),
+    api.request("device:diagnostics"),
   ]);
   if(revision!==refreshId)return;
   if(saved.status==="fulfilled")devices.value=saved.value;
@@ -83,6 +85,23 @@ async function search(){
       : "Нет соединения с локальным сервером Snapi.";
   }
 }
+const syncStatus = ref("");
+const syncing = ref(false);
+const hasTrustedConnection = computed(() => devices.value.some(device => device.connected && device.status === "trusted"));
+async function syncNow() {
+  if (syncing.value) return;
+  syncing.value = true;
+  error.value = "";
+  syncStatus.value = "";
+  try {
+    await api.request("device:syncNow");
+    syncStatus.value = "Запрос на синхронизацию отправлен.";
+  } catch {
+    error.value = "Не удалось запустить синхронизацию. Проверьте подключение устройств.";
+  } finally {
+    syncing.value = false;
+  }
+}
 async function approve(deviceId:string){
   error.value="";
   try{await api.request("device:approve",{deviceId});await refresh()}
@@ -96,17 +115,251 @@ async function connect(address:string,peerPort:number){
   catch{error.value="Не удалось подключиться. Проверьте IP, P2P-порт и доступ к локальной сети."}
   finally{connecting.value=false}
 }
+const modal = useModalStore();
+const scanner = ref<HTMLDetailsElement>();
+const qrDialog = ref<HTMLDialogElement>();
+const copyStatus = ref("");
+
+function openPairingDialog() {
+  copyStatus.value = "";
+  if (qrDialog.value && !qrDialog.value.open) qrDialog.value.showModal();
+}
+
+async function copyPairingCode() {
+  try {
+    await navigator.clipboard.writeText(pairingCode.value);
+    copyStatus.value = "Код скопирован";
+  } catch {
+    copyStatus.value = "Выделите и скопируйте код вручную.";
+  }
+}
+const qrCanvas = ref<HTMLCanvasElement>();
+const chosenAddress = ref("");
+const importedEndpoint = ref<{ ip: string; port: number }>();
+const pairingError = ref("");
+const scanning = ref(false);
+const qrAddress = computed(() => {
+  const addresses = info.value?.addresses ?? [];
+  if (addresses.includes(chosenAddress.value)) return chosenAddress.value;
+  return addresses.find(address => /^192\.168\./.test(address)) ?? addresses[0];
+});
+
+const manualCode = ref("");
+const pairingCode = computed(() => {
+  if (!qrAddress.value || !info.value?.peerPort) return "";
+  const address = qrAddress.value.split(".").reduce((value, part) => value * 256 + Number(part), 0);
+  return [address.toString(36).padStart(7, "0"), info.value.peerPort.toString(36).padStart(4, "0")].join("-").toUpperCase();
+});
+
+function readManualCode() {
+  importedEndpoint.value = undefined;
+  pairingError.value = "";
+  const code = manualCode.value.trim().replace(/[-\s]/g, "");
+  const address = parseInt(code.slice(0, 7), 36);
+  const port = parseInt(code.slice(7), 36);
+  if (!/^[a-z0-9]{11}$/i.test(code) || address < 1 || address > 0xffffffff || port < 1 || port > 65535) {
+    pairingError.value = "Введите код подключения из настроек второго устройства.";
+    return;
+  }
+  const ip = [24, 16, 8, 0].map(shift => (address >>> shift) & 255).join(".");
+  importedEndpoint.value = { ip, port };
+}
+
+const cameraPreview = ref<HTMLVideoElement>();
+const cameraOpen = ref(false);
+let cameraStream: MediaStream | undefined;
+let cameraTimer: ReturnType<typeof setInterval> | undefined;
+let cameraSession = 0;
+function closeCamera() {
+  cameraSession++;
+  clearInterval(cameraTimer);
+  cameraStream?.getTracks().forEach(track => track.stop());
+  cameraStream = undefined;
+  cameraOpen.value = false;
+}
+
+async function startCamera() {
+  if (cameraOpen.value) return;
+  cameraOpen.value = true;
+  pairingError.value = "";
+  importedEndpoint.value = undefined;
+  const session = ++cameraSession;
+  try {
+    const { default: decode } = await import("jsqr");
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    if (session !== cameraSession || !cameraPreview.value) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    cameraStream = stream;
+    const video = cameraPreview.value;
+    video.srcObject = stream;
+    await video.play();
+    if (session !== cameraSession) return;
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) throw new Error();
+    cameraTimer = setInterval(() => {
+      if (!video.videoWidth || video.readyState < 2) return;
+      canvas.width = Math.min(960, video.videoWidth);
+      canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+      const result = decode(pixels.data, pixels.width, pixels.height);
+      if (result && readEndpoint(result.data)) closeCamera();
+    }, 250);
+  } catch {
+    if (session !== cameraSession) return;
+    closeCamera();
+    pairingError.value = "Камера недоступна. Загрузите фото QR-кода или введите код вручную.";
+  }
+}
+
+watchEffect(() => {
+  const address = qrAddress.value;
+  const peerPort = info.value?.peerPort;
+  if (!qrCanvas.value || !address || !peerPort) return;
+  SnapiQR.create(`snapi:connect:${address}:${peerPort}`, { canvas: qrCanvas.value, cellSize: 8 });
+}, { flush: "post" });
+
+const dropActive = ref(false);
+function choosePairingImage(event: Event) {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = "";
+  if (file) void readPairingImage(file);
+}
+function dropPairingImage(event: DragEvent) {
+  dropActive.value = false;
+  const file = event.dataTransfer?.files[0];
+  if (file) void readPairingImage(file);
+}
+watch([() => modal.payload, qrDialog, scanner], ([payload]) => {
+  if (props.diagnostics) return;
+  const pairing = (payload as { pairing?: string } | null)?.pairing;
+  if (pairing === "show") openPairingDialog();
+  if (pairing === "scan" && scanner.value) {
+    qrDialog.value?.close();
+    scanner.value.open = true;
+    scanner.value.scrollIntoView({ block: "nearest" });
+    scanner.value.querySelector("summary")?.focus({ preventScroll: true });
+  }
+}, { immediate: true, flush: "post" });
+
+async function readPairingImage(file: File) {
+  if (scanning.value) return;
+  scanning.value = true;
+  pairingError.value = "";
+  importedEndpoint.value = undefined;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error();
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
+    const { default: decode } = await import("jsqr");
+    const result = decode(pixels.data, pixels.width, pixels.height);
+    if (!result || !readEndpoint(result.data)) {
+      pairingError.value = "На изображении нет действительного QR-кода подключения Snapi.";
+    }
+  } catch {
+    pairingError.value = "Не удалось прочитать изображение. Попробуйте другое фото QR-кода.";
+  } finally {
+    URL.revokeObjectURL(url);
+    scanning.value = false;
+  }
+}
+function readEndpoint(value: string) {
+  const match = value.match(/^snapi:connect:((?:[0-9]{1,3}\.){3}[0-9]{1,3}):([0-9]{1,5})$/);
+  const address = match?.[1];
+  const peerPort = Number(match?.[2]);
+  if (!address || address.split(".").some(part => Number(part) > 255) || peerPort < 1 || peerPort > 65535) {
+    return false;
+  }
+  importedEndpoint.value = { ip: address, port: peerPort };
+  pairingError.value = "";
+  return true;
+}
 const unsubscribe=[
   api.on("device:online",refresh),
   api.on("device:permission-request",refresh),
   api.on("device:status-changed",refresh),
 ];
 onMounted(()=>{void search();if(props.diagnostics)void loadLogs();timer=setInterval(refresh,3000)});
-onUnmounted(()=>{refreshId++;clearInterval(timer);unsubscribe.forEach(stop=>stop())});
+onUnmounted(()=>{closeCamera();refreshId++;clearInterval(timer);unsubscribe.forEach(stop=>stop())});
 </script>
 
 <template>
   <div class="w-full min-w-0 space-y-3 text-sm text-on-surface">
+    <section v-if="!diagnostics" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
+      <h3 class="font-semibold">Подключить устройство</h3>
+      <div class="flex flex-wrap gap-2">
+        <UiButton label="Показать мой QR-код" @click="openPairingDialog" />
+      </div>
+      <details ref="scanner" class="space-y-2" @toggle="!($event.currentTarget as HTMLDetailsElement).open && closeCamera()">
+        <summary class="cursor-pointer rounded-md py-2 font-medium">Сканировать QR-код</summary>
+        <div class="flex flex-wrap gap-2">
+        <UiButton :label="cameraOpen ? 'Закрыть камеру' : 'Сканировать камерой'" @click="cameraOpen ? closeCamera() : startCamera()" />
+        <label class="cursor-pointer rounded-md border border-(--menu-border) px-3 py-1.5 focus-within:ring">
+          Выбрать изображение
+          <input type="file" accept="image/*" class="sr-only" :disabled="scanning" @change="choosePairingImage" />
+        </label>
+        <label v-if="/Android|iPhone|iPad/i.test(platform)" class="cursor-pointer rounded-md border border-(--menu-border) px-3 py-1.5 focus-within:ring">
+          Сфотографировать QR-код
+          <input type="file" accept="image/*" capture="environment" class="sr-only" :disabled="scanning" @change="choosePairingImage" />
+        </label>
+        </div>
+      <div class="rounded-lg border border-dashed p-3 text-center transition-colors"
+        :class="dropActive ? 'border-(--color-accent) bg-(--menu-hover)' : 'border-(--menu-border)'"
+        @dragover.prevent="dropActive = $event.dataTransfer?.types.includes('Files') === true"
+        @dragleave="dropActive = false" @drop.prevent.stop="dropPairingImage">
+        Перетащите сюда изображение с QR-кодом
+      </div>
+      <video v-if="cameraOpen" ref="cameraPreview" autoplay muted playsinline class="max-h-64 w-full rounded-lg bg-black object-contain" />
+      </details>
+      <form class="flex flex-wrap gap-2" @submit.prevent="readManualCode">
+        <UiInput v-model="manualCode" aria-label="Код подключения" placeholder="Код подключения" />
+        <UiButton label="Проверить код" :disabled="!manualCode.trim()" @click="readManualCode" />
+      </form>
+      <dialog ref="qrDialog" aria-labelledby="pairing-title" class="pairing-dialog"
+        @click.self="qrDialog?.close()" @keydown.esc.stop>
+        <div class="space-y-4 p-4 sm:p-5">
+          <header class="flex items-center justify-between gap-3">
+            <h4 id="pairing-title" class="font-semibold">QR-код устройства</h4>
+            <button type="button" class="grid size-11 shrink-0 place-items-center rounded-lg bg-(--menu-hover) text-xl" aria-label="Закрыть" @click="qrDialog?.close()">×</button>
+          </header>
+        <template v-if="qrAddress && info?.peerPort">
+          <label v-if="info.addresses.length > 1" class="flex flex-wrap items-center gap-2">
+            IP в сети
+            <select :value="qrAddress" class="rounded-md bg-(--menu-bg) p-1" @change="chosenAddress = ($event.target as HTMLSelectElement).value">
+              <option v-for="address in info.addresses" :key="address" :value="address">{{ address }}</option>
+            </select>
+          </label>
+          <canvas ref="qrCanvas" role="img" aria-label="QR-код подключения к этому устройству" class="mx-auto block w-52 max-w-full rounded-lg [image-rendering:pixelated]" />
+          <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-(--menu-bg) p-3">
+            <span>Код для ввода <strong class="ml-1 select-all font-mono tracking-wider">{{ pairingCode }}</strong></span>
+            <UiButton label="Копировать" @click="copyPairingCode" />
+          </div>
+          <p v-if="copyStatus" role="status">{{ copyStatus }}</p>
+          <p>На втором устройстве откройте «Устройства» и отсканируйте QR или введите код.</p>
+        </template>
+        <p v-else role="status">QR-код появится, когда станут доступны IP и P2P-порт.</p>
+        </div>
+      </dialog>
+      <p v-if="scanning" role="status">Читаем QR-код…</p>
+      <p v-if="pairingError" role="alert">{{ pairingError }}</p>
+      <div v-if="importedEndpoint" class="flex flex-wrap items-center gap-2">
+        <span>{{ importedEndpoint.ip }}:{{ importedEndpoint.port }}</span>
+        <UiButton label="Подключить" :disabled="connecting" @click="connect(importedEndpoint.ip, importedEndpoint.port)" />
+      </div>
+    </section>
     <section v-if="diagnostics" class="rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4 space-y-3">
       <h3 class="font-semibold">Локальная сеть</h3>
       <p>Сервер Snapi · {{ api.status.value === "open" ? "подключён" : "нет соединения" }}</p>
@@ -139,13 +392,20 @@ onUnmounted(()=>{refreshId++;clearInterval(timer);unsubscribe.forEach(stop=>stop
       </form>
       <p v-if="updateError" role="alert">{{ updateError }}</p>
     </section>
-    <UiButton label="Обновить список" @click="search" />
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <h3 class="font-semibold">Устройства в сети</h3>
+      <div class="flex flex-wrap gap-2">
+        <UiButton label="Обновить список" @click="search" />
+        <UiButton v-if="!diagnostics && hasTrustedConnection" label="Синхронизировать" :disabled="syncing" @click="syncNow" />
+      </div>
+    </div>
+    <p v-if="syncStatus" role="status">{{ syncStatus }}</p>
     <p v-if="error" role="alert" class="text-(--color-error)">{{ error }}</p>
     <p v-if="!visibleDevices.length" role="status" class="text-(--menu-text-muted)">Устройства Snapi пока не найдены</p>
     <ul v-else class="space-y-2">
       <li v-for="device in visibleDevices" :key="device.deviceId" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
-        <div class="flex items-center gap-3"><Smartphone :size="20" class="shrink-0 text-accent"/><span class="break-all font-medium">{{ device.hostname || device.deviceId }}</span></div>
-        <div class="break-all text-(--menu-text-muted)">{{ device.ip || device.ipAddress }}<span v-if="device.port">:{{ device.port }}</span></div>
+        <div class="flex items-center gap-3"><Smartphone :size="20" class="shrink-0 text-accent"/><span class="break-all font-medium">{{ device.hostname || (diagnostics ? device.deviceId : "Устройство " + device.deviceId.slice(-6).toUpperCase()) }}</span></div>
+        <div v-if="diagnostics" class="break-all text-(--menu-text-muted)">{{ device.ip || device.ipAddress }}<span v-if="device.port">:{{ device.port }}</span></div>
         <p class="flex items-center gap-2" aria-live="polite">
           <template v-if="device.status==='blocked'"><ShieldAlert :size="16"/> Заблокировано</template>
           <template v-else-if="device.status==='pending'"><ShieldAlert :size="16"/> Ожидает разрешения</template>
@@ -163,3 +423,20 @@ onUnmounted(()=>{refreshId++;clearInterval(timer);unsubscribe.forEach(stop=>stop
     </ul>
   </div>
 </template>
+<style scoped>
+.pairing-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(25rem, calc(100vw - 32px));
+  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
+  overflow: auto;
+  color: var(--color-on-surface);
+  background: var(--color-surface-container);
+  border: 1px solid var(--menu-border);
+  border-radius: 20px;
+}
+.pairing-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+</style>

@@ -257,6 +257,14 @@ export function detectCodeLanguage(code: string): string {
   return "plaintext";
 }
 
+function looksLikeRawCode(text: string): boolean {
+  return /^(?:[\[{]["\s]|<!doctype|<\w+[\s>/]|#!|#include\s+<)/i.test(text) ||
+    /^(?:(?:export\s+)?(?:const|let|var)\s+\w+\s*(?::[^=\n]+)?=|(?:async\s+)?function\s+\w+\s*\(|console\.(?:log|warn|error|info)\(|(?:interface|type)\s+[A-Z]\w*\s*[={<]|(?:def|fn|func)\s+\w+\s*\(|print\s*\(|println!\(|package\s+\w+\s*\n)/.test(text) ||
+    /^(?:SELECT\s+.+\s+FROM\s+\w+|INSERT\s+INTO\s+\w+|CREATE\s+TABLE\s+\w+)/i.test(text) ||
+    /^[.#]?[a-z][\w-]*\s*\{\s*[\w-]+\s*:/i.test(text) ||
+    /^(?:npm\s+(?:run|install|ci)\b|git\s+(?:status|clone|commit|push|pull)\b|(?:sudo|chmod|docker)\s+[-\w]+)/.test(text);
+}
+
 export interface ParsedBlockResult {
   type: "text" | "code";
   text?: string;
@@ -350,6 +358,19 @@ export function parseMessageContentWithCode(rawText: string): ParsedBlockResult[
     const remainingText = rawText.substring(lastIndex).trim();
     if (remainingText) {
       results.push({ type: "text", text: remainingText });
+    }
+  }
+
+  // An unfenced message becomes a snippet only when it has a clear syntax marker.
+  if (lastIndex === 0 && looksLikeRawCode(trimmed)) {
+    const language = detectCodeLanguage(trimmed);
+    if (language !== "plaintext") {
+      return [{
+        type: "code",
+        code: rawText,
+        language,
+        fileName: `snippet.${LANGUAGE_EXTENSIONS[language] || "txt"}`,
+      }];
     }
   }
 

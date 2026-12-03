@@ -1,9 +1,19 @@
 import type { SettingDefinition, SettingRange } from '@/types/settings'
+import { DEVICE_QR_HOTKEYS } from '@/config/hotkeys'
 import UiToggle from '@/components/ui/UiToggle.vue'
 
 import UiHotkeyRecorder from '@/components/ui/UiHotkeyRecorder.vue'
 
 export const hotkeysSettings: SettingDefinition[] = [
+	...DEVICE_QR_HOTKEYS.map(({ action, label, ...binding }): SettingDefinition => ({
+		id: `hk_${action}`,
+		label,
+		type: 'hotkey-recorder',
+		component: UiHotkeyRecorder,
+		defaultValue: binding,
+		category: 'hotkeys',
+		group: 'Управление интерфейсом'
+	})),
 	// --- Вкладка: Горячие клавиши ---
 	{
 		id: 'global_hotkeys_enabled',

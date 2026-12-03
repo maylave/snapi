@@ -9,7 +9,7 @@ import EditNodeModal from "@/components/modals/EditNodeModal.vue";
 
 import imageModal from "@/components/modals/chat/imageModal.vue";
 import GlobalSearch from "@/components/modals/GlobalSearch.vue";
-import CodePreview from "@/components/modals/CodePreview.vue";
+import CodeModal from "@/components/modals/chat/codeModal.vue";
 export function registerModals() {
   const store = useModalStore();
 
@@ -23,6 +23,6 @@ export function registerModals() {
   }
   store.register({ id: "editNode", component: EditNodeModal });
   store.register({ id: "global-search", component: GlobalSearch });
-  store.register({ id: "code-modal", component: CodePreview });
+  store.register({ id: "code-modal", component: CodeModal });
   store.register({ id: "image-modal", component: imageModal });
 }

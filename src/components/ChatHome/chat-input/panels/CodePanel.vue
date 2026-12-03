@@ -162,6 +162,8 @@ const applyCodeSuggestion = (item: WordEntry) => {
 };
 
 const handleKeydown = (e: KeyboardEvent) => {
+  if (e.isComposing || e.keyCode === 229) return;
+  const compact = window.matchMedia("(max-width: 767px)").matches;
   // Навигация по подсказкам
   if (showSuggestions.value && suggestions.value.length > 0) {
     if (e.key === "ArrowDown") {
@@ -177,7 +179,7 @@ const handleKeydown = (e: KeyboardEvent) => {
       e.preventDefault();
       return;
     }
-    if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !e.ctrlKey)) {
+    if (e.key === "Tab" || (!compact && e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey)) {
       const item = suggestions.value[selectedSuggestionIndex.value];
       if (item) {
         applyCodeSuggestion(item);
@@ -299,8 +301,11 @@ onMounted(() => {
         @keydown="handleKeydown"
         rows="4"
         placeholder="// Введите код здесь... (Tab для отступа или подсказки, Ctrl+Enter для сохранения)"
-        class="w-full text-xs font-mono p-2.5 rounded-xl bg-black/25 border border-white/10 text-white/95 focus:outline-none focus:border-sky-400/60 resize-y max-h-56 leading-relaxed custom-scrollbar"
+        class="w-full text-base md:text-xs font-mono p-2.5 rounded-xl bg-black/25 border border-white/10 text-white/95 focus:outline-none focus:border-sky-400/60 resize-y max-h-56 leading-relaxed custom-scrollbar"
         spellcheck="false"
+        autocorrect="off"
+        autocapitalize="off"
+        autocomplete="off"
       ></textarea>
 
       <!-- Контекстное меню подсказок кода (в стиле VS Code) -->
@@ -312,9 +317,16 @@ onMounted(() => {
           :prefix="currentWordPrefix"
           @select="applyCodeSuggestion"
           @close="showSuggestions = false"
-          class="!absolute !bottom-auto !top-2 !left-2 z-50 shadow-2xl"
+          class="hidden md:block !absolute !bottom-auto !top-2 !left-2 z-50 shadow-2xl"
         />
       </Transition>
+      <div v-if="showSuggestions && suggestions.length" role="group" aria-label="Подсказки кода"
+        class="mt-1 flex gap-1 overflow-x-auto overscroll-x-contain pb-1 md:hidden">
+        <button v-for="(suggestion, index) in suggestions" :key="index" type="button"
+          class="min-h-11 shrink-0 rounded-lg border border-(--menu-border) bg-(--menu-bg) px-3 font-mono text-xs text-on-surface"
+          :class="{ 'border-(--color-accent)': index === selectedSuggestionIndex }"
+          @pointerdown.prevent @click="applyCodeSuggestion(suggestion)">{{ suggestion.word }}</button>
+      </div>
     </div>
 
     <!-- Подвал панели: быстрые действия -->

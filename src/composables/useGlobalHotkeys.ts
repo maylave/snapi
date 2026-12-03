@@ -3,6 +3,7 @@ import { onMounted, onUnmounted } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useMessagesStore } from '@/stores/messages'
 import { useModalStore } from '@/stores/appModal'
+import { DEVICE_QR_HOTKEYS } from '@/config/hotkeys'
 import { globalHotkeyRegistry } from '@/services/plugins/HotkeyRegistry'
 interface KeyBindingValue {
 	key: string
@@ -75,6 +76,16 @@ const registerNativeHotkeys = () => {
 		callback: () => modal.toggle('global-search')
 	})
 
+	for (const binding of DEVICE_QR_HOTKEYS) {
+		globalHotkeyRegistry.register({
+			...binding,
+			callback: () => modal.open('settings', {
+				tab: 'device',
+				pairing: binding.action === 'open_device_qr' ? 'show' : 'scan'
+			})
+		})
+	}
+
 	nativeHotkeysRegistered = true
 }
 
@@ -113,6 +124,7 @@ export function useGlobalHotkeys() {
 	}
 
 	const handleKeydown = (e: KeyboardEvent) => {
+		if (e.key === 'Escape' && document.querySelector('dialog:modal')) return
 		if (['Control', 'Shift', 'Alt', 'Meta'].includes(e.key)) return
 
 		const allHotkeys = globalHotkeyRegistry.getAll()

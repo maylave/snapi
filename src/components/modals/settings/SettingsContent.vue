@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRouter } from "vue-router";
 import {
   RotateCcw,
@@ -47,6 +47,9 @@ const bindProps = (s: SettingDefinition) => ({
 
 /* ---------- поиск ---------- */
 const query = ref("");
+watch(() => modalStore.payload, (payload) => {
+  if ((payload as { pairing?: string } | null)?.pairing) query.value = "";
+});
 const normalizedQuery = computed(() => query.value.trim().toLowerCase());
 const isSearching = computed(() => normalizedQuery.value.length > 0);
 
@@ -164,9 +167,10 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
             }
       "
     >
+      <template v-for="setting in section.items" :key="setting.id">
+      <DeviceSettingsList v-if="setting.id === 'device_peers_discovery'" />
       <SettingsBlock
-        v-for="setting in section.items"
-        :key="setting.id"
+        v-else
         :label="setting.label"
         :description="setting.description"
       >
@@ -216,6 +220,7 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
           </div>
         </div>
       </SettingsBlock>
+      </template>
     </component>
 
     <!-- Пустое состояние -->

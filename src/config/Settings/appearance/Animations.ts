@@ -4,7 +4,25 @@ import UiToggle from '@/components/ui/UiToggle.vue'
 import { G, color, PERCENT, TAB, stepped, PERCENT_CSS } from '../shared'
 
 export const animationsSettings: SettingDefinition[] = [
-	// --- Анимации ---
+	{
+		id: 'liquid_glass_enabled',
+		label: 'Жидкое стекло',
+		description: 'Размытие и блики на панелях, в меню и поле ввода',
+		type: 'toggle',
+		component: UiToggle,
+		defaultValue: true,
+		category: TAB,
+		group: G.anim
+	},
+	{
+		id: 'input_glow_enabled',
+		label: 'Подсветка поля ввода',
+		type: 'toggle',
+		component: UiToggle,
+		defaultValue: true,
+		category: TAB,
+		group: G.anim
+	},
 	{
 		id: 'animations_enabled',
 		label: 'Анимации интерфейса',
