@@ -9,6 +9,32 @@ import UiSlider from "@/components/ui/UiSlider.vue";
 // import DeviceListComponent from '@/components/settings/DeviceListComponent.vue'
 // import ChatSyncPickerComponent from '@/components/settings/ChatSyncPickerComponent.vue'
 
+export const localRetentionKeys = {
+  retention_enabled: "enabled",
+  retention_messages: "messages",
+  retention_images: "images",
+  retention_files: "files",
+} as const;
+
+const retentionSettings: SettingDefinition[] = [
+  {
+    id: "retention_enabled",
+    label: "Сохранять входящие данные",
+    description: "Сохранённое доступно, когда второе устройство отключено.",
+  },
+  { id: "retention_messages", label: "Сохранять сообщения" },
+  { id: "retention_images", label: "Сохранять изображения" },
+  { id: "retention_files", label: "Сохранять файлы, видео и аудио" },
+].map<SettingDefinition>(setting => ({
+  ...setting,
+  type: "toggle",
+  component: UiToggle,
+  defaultValue: true,
+  category: "device",
+  group: "Локальное хранение",
+  dependsOn: setting.id === "retention_enabled" ? undefined : { settingId: "retention_enabled", value: true },
+}));
+
 export const deviceSettings: SettingDefinition[] = [
   // --- 1. Тип и информация о текущем устройстве ---
   {
@@ -79,6 +105,8 @@ export const deviceSettings: SettingDefinition[] = [
     group: "Другие устройства и синхронизация",
 
   },
+
+  ...retentionSettings,
 
   // --- 3. Лимит размера передаваемых файлов ---
   {

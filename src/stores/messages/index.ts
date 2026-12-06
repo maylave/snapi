@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { api } from '@/api/client'
+import { readHistoryCache, writeHistoryCache } from '@/utils/historyCache'
 import type { ServerMessage } from '@/api/protocol'
 import type { Message, AnyMessageContent } from '@/types/message'
 import type { EditorBlock } from '@/types/editor.types'
@@ -22,7 +23,12 @@ import { useColorMemoryStore } from '@/stores/colorMemory'
 const PAGE_SIZE = 30
 
 export const useMessagesStore = defineStore('messages', () => {
-	const messages = ref<Message[]>([])
+	const cached = readHistoryCache<Omit<Message, 'timestamp'> & { timestamp: string }>('messages')
+	const cachedIds = new Set(cached.map(message => message.id))
+	const messages = ref<Message[]>(cached.map(message => ({
+		...message, timestamp: new Date(message.timestamp), content: withUrls(message.content)
+	})))
+	watch(messages, value => writeHistoryCache('messages', value.filter(message => !message.transient).slice(-300)), { deep: true })
 	const myDeviceId = ref<string | null>(null)
 	const hasMore = ref<Record<string, boolean>>({})
 
@@ -83,6 +89,7 @@ export const useMessagesStore = defineStore('messages', () => {
 		const isOwn = raw.senderId === myDeviceId.value
 
 		return {
+			transient: raw.transient,
 			id: String(raw.id),
 			chatId: raw.chatId,
 			content: withUrls(content.blocks),
@@ -104,7 +111,7 @@ export const useMessagesStore = defineStore('messages', () => {
 		try {
 			const colorStore = useColorMemoryStore()
 			for (const m of list) {
-				if (!Array.isArray(m.content)) continue
+				if (m.transient || !Array.isArray(m.content)) continue
 				for (const blk of m.content) {
 					if ((blk as any).type === 'color' && (blk as any).value) {
 						colorStore.rememberColor(
@@ -129,6 +136,13 @@ export const useMessagesStore = defineStore('messages', () => {
 			limit: PAGE_SIZE,
 			offset
 		})
+		if (offset === 0 && cachedIds.size) {
+			messages.value = messages.value.filter(message => {
+				if (message.chatId !== chatId || !cachedIds.has(message.id)) return true
+				cachedIds.delete(message.id)
+				return false
+			})
+		}
 		upsert(rows.map(toMessage))
 		return rows.length
 	}
@@ -150,8 +164,13 @@ export const useMessagesStore = defineStore('messages', () => {
 			})
 		}
 
-		const count = await fetchPage(targetChatId, 0)
-		hasMore.value[targetChatId] = count === PAGE_SIZE
+		if (api.status.value !== 'open') return
+		try {
+			const count = await fetchPage(targetChatId, 0)
+			hasMore.value[targetChatId] = count === PAGE_SIZE
+		} catch (error) {
+			console.warn('[History] Could not refresh chat', error)
+		}
 	}
 
 	const loadAllChatsMessages = async () => {

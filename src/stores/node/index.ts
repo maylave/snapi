@@ -2,8 +2,9 @@ import {useSettingsStore} from '@/stores/settings'
 import {restoreLastChat} from '@/config/settingsDefinitions'
 // src/stores/node.ts
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { api } from '@/api/client'
+import { readHistoryCache, writeHistoryCache } from '@/utils/historyCache'
 import type { AppNode } from '@/types/chat'
 
 // Подключаем наши вынесенные утилиты
@@ -12,9 +13,13 @@ import { collectNodeIds, isDescendantNode } from './treeUtils'
 
 export const useNodeStore = defineStore('node', () => {
 	// --- STATE ---
-	const nodes = ref<AppNode[]>([])
+	const nodes = ref<AppNode[]>(readHistoryCache<AppNode>('nodes'))
 	const activeChatId = ref<string>('')
 	let restoreChatId = useSettingsStore().get(restoreLastChat) ? localStorage.getItem('snapi.lastChat') : null
+	if (restoreChatId && nodes.value.some(node => node.id === restoreChatId && node.type === 'chat')) {
+		activeChatId.value = restoreChatId
+	}
+	watch(nodes, value => writeHistoryCache('nodes', value), { deep: true })
 	const chatSelection = ref(0)
 	const draggedNodeId = ref<string | null>(null)
 

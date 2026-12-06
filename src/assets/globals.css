@@ -1,8 +1,8 @@
 /* Shared styles */
 
-html:has(#app > .home),
-html:has(#app > .home) body,
-#app:has(> .home) {
+html:has(#app .home),
+body:has(#app .home),
+#app:has(.home) {
   width: 100%;
   height: 100%;
   margin: 0;
@@ -229,6 +229,13 @@ html.no-glass [class*="backdrop-blur"] {
 }
 html.no-glass :is(.ci-glass, .panel-glass, .attachment-picker, .phone-nav, .home-left, .home-right, .settings-sheet) {
   background: var(--color-surface-container) !important;
+}
+
+html.reduced-rendering *,
+html.reduced-rendering *::before,
+html.reduced-rendering *::after {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 html.no-input-glow .ci-glow-wrap,

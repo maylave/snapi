@@ -1,11 +1,12 @@
 // src/config/contextMenu/messageContext.ts
 import type { MenuActionItem, MenuVariant } from "@/types/menu";
 import type { Message } from "@/types/message";
-import { MessageSquare, Copy, Edit3, Trash2 } from "lucide-vue-next";
+import { MessageSquare, Copy, Forward, Edit3, Trash2 } from "lucide-vue-next";
 
 export interface MessageMenuHandlers {
   onReply: (message: Message) => void;
   onEdit: (message: Message) => void;
+  onForward: (message: Message) => void;
   onDelete: (message: Message) => void;
   onCopyText?: (message: Message) => void;
 }
@@ -39,6 +40,12 @@ export function getMessageMenuItems(
           navigator.clipboard.writeText(text);
         }
       },
+    },
+    {
+      id: "forward",
+      label: "Переслать",
+      icon: Forward,
+      action: () => handlers.onForward(message),
     },
     {
       id: "edit",

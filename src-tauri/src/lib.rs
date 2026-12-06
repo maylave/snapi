@@ -334,6 +334,41 @@ fn linux_backend(app: &tauri::AppHandle) -> std::io::Result<std::process::Child>
     Command::new(node).arg(resource).env("APPDATA", &dir).current_dir(dir).spawn()
 }
 
+#[cfg(not(mobile))]
+#[tauri::command]
+fn start_local_backend(app: tauri::AppHandle) -> Result<(), String> {
+    if find_active_server_port().is_some() {
+        return Ok(());
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        linux_backend(&app).map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+
+    #[cfg(windows)]
+    {
+        let _ = app;
+        let bin = find_server_binary().ok_or("Сервер Snapi не найден.")?;
+        let default_dir = bin.parent().ok_or("Папка сервера Snapi не найдена.")?;
+        let saved_dir = std::env::var_os("APPDATA")
+            .and_then(|base| std::fs::read_to_string(PathBuf::from(base).join("Snapi/port.json")).ok())
+            .and_then(|data| serde_json::from_str::<serde_json::Value>(&data).ok())
+            .and_then(|data| data["workingDirectory"].as_str().map(PathBuf::from))
+            .filter(|dir| dir.is_absolute() && dir.is_dir());
+        Command::new(&bin)
+            .current_dir(saved_dir.as_deref().unwrap_or(default_dir))
+            .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+            .spawn()
+            .map_err(|error| error.to_string())?;
+        return Ok(());
+    }
+
+    #[cfg(not(any(windows, target_os = "linux")))]
+    Err("Запуск локального сервера недоступен на этой платформе.".into())
+}
+
 #[tauri::command]
 fn launch_installed_app(install_dir: String) -> Result<(), String> {
     let app_exe = Path::new(&install_dir).join("snapi-app.exe");
@@ -380,7 +415,8 @@ pub fn run() {
             check_port_available,
             get_default_install_dir,
             perform_installation,
-            launch_installed_app
+            launch_installed_app,
+            start_local_backend
         ])
         .setup(|app| {
             println!(">>> Setup hook started!");

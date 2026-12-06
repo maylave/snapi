@@ -1,6 +1,9 @@
 <!-- src/components/modals/settings/SettingsModal.vue -->
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { useContentScrollLock } from "@/composables/useContentScrollLock";
+import vSteppedScroll from "@/utils/steppedScroll";
+import { useSettingsStore } from "@/stores/settings";
 import { useAppStore } from "@/stores/appLayout";
 import { useModalStore } from "@/stores/appModal";
 import {extensions,enabled} from "@/services/plugins/catalog";
@@ -18,6 +21,7 @@ import SettingsSidebar from "./SettingsSidebar.vue";
 import SettingsContent from "./SettingsContent.vue";
 import { SETTINGS_MENU_ITEMS } from "@/config/settingsMenu";
 
+const preferences = useSettingsStore();
 const appStore = useAppStore();
 const modalStore = useModalStore();
 const isOpen = computed(() => appStore.isModalSettingsOpen);
@@ -25,6 +29,12 @@ const isOpen = computed(() => appStore.isModalSettingsOpen);
 const initialTab =
   (modalStore.payload as any)?.tab ?? SETTINGS_MENU_ITEMS[0]?.id ?? "";
 const activeTab = ref(initialTab);
+const scrollPane = ref<HTMLElement>();
+const scrollLocked = useContentScrollLock(() => true, () => activeTab.value);
+
+watch(activeTab, () => {
+  if (scrollPane.value) scrollPane.value.scrollTop = 0;
+}, { flush: "post" });
 
 watch(
   () => modalStore.payload,
@@ -39,11 +49,10 @@ watch(
 <template>
   <Transition name="modal">
     <div
-      class="settings-overlay fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
-      style=""
+      class="settings-overlay fixed inset-0 z-50 flex items-center justify-center p-4"
     >
       <div
-        class="settings-sheet w-full max-w-7xl h-[75vh] rounded-[var(--radius-xl)] shadow-2xl overflow-hidden flex flex-col"
+        class="settings-sheet relative w-full max-w-7xl h-[75vh] rounded-[var(--radius-xl)] shadow-2xl overflow-hidden flex flex-col"
         style="
           background-color: color-mix(in srgb, var(--color-surface-container) var(--transparent-settings), transparent);
           box-shadow: var(--menu-shadow);
@@ -74,8 +83,11 @@ watch(
           </aside>
 
           <main
-            class="min-w-0 flex-1 rounded-[var(--radius-lg)] overflow-x-hidden overflow-y-auto custom-scrollbar"
-            style="background-color: color-mix(in srgb, var(--color-surface-container-high) var(--transparent-settings), transparent);"
+            ref="scrollPane"
+            v-stepped-scroll="preferences.values.stepped_scroll === true && !scrollLocked"
+            class="settings-scroll min-h-0 min-w-0 flex-1 overflow-x-hidden custom-scrollbar"
+            :class="scrollLocked ? 'overflow-y-hidden' : 'overflow-y-auto'"
+            :aria-busy="scrollLocked"
           >
             <SettingsContent :active-tab="activeTab" />
             <div v-if="activeTab==='appearance' && groups.length" class="px-6 pb-6">
@@ -102,6 +114,13 @@ watch(
 </template>
 
 <style scoped>
+.settings-overlay { background: rgb(0 0 0 / 30%); }
+.settings-scroll {
+  background: var(--color-surface-container-high);
+  isolation: isolate;
+  scrollbar-gutter: stable;
+  overscroll-behavior: none;
+}
 .mobile-category,.mobile-close{display:none}
 @media(max-width:767px){
 .settings-overlay{padding:0}.settings-sheet{height:100dvh;border-radius:0;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom);background:var(--color-surface-container)!important}

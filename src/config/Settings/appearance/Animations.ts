@@ -5,6 +5,26 @@ import { G, color, PERCENT, TAB, stepped, PERCENT_CSS } from '../shared'
 
 export const animationsSettings: SettingDefinition[] = [
 	{
+		id: 'stepped_scroll',
+		label: 'Пошаговая прокрутка',
+		description: 'В чате и настройках быстрые движения колеса и пальца разбиваются на короткие шаги.',
+		type: 'toggle',
+		component: UiToggle,
+		defaultValue: false,
+		category: TAB,
+		group: G.anim
+	},
+	{
+		id: 'reduced_rendering',
+		label: 'Режим производительности',
+		description: 'Убирает размытие, подсветку и анимации, чтобы снизить нагрузку при прокрутке.',
+		type: 'toggle',
+		component: UiToggle,
+		defaultValue: false,
+		category: TAB,
+		group: G.anim
+	},
+	{
 		id: 'liquid_glass_enabled',
 		label: 'Жидкое стекло',
 		description: 'Размытие и блики на панелях, в меню и поле ввода',

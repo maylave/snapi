@@ -246,7 +246,7 @@ export function useGlobalSearch() {
 		const runScroll = () => {
 			const el = document.getElementById(targetId)
 			if (el) {
-				el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+				el.scrollIntoView({ behavior: document.documentElement.dataset.animations === 'off' ? 'auto' : 'smooth', block: 'center' })
 				el.classList.add('highlight-target-pulse')
 				setTimeout(() => el.classList.remove('highlight-target-pulse'), 2500)
 				return true

@@ -128,6 +128,7 @@ export type AnyMessageContent =
 	| PluginContent // 🌟 Обработает любой незарегистрированный тип
 
 export interface Message {
+	transient?: boolean
 	id: string
 	chatId: string
 	content: AnyMessageContent[]

@@ -51,7 +51,7 @@ const highlightMap: Record<BlockHighlight, string> = {
   <article
     :id="`msg-${message.id}`"
     @contextmenu.prevent="onContextMenu"
-    class="flex w-fit max-w-(--msg-max-width) flex-col overflow-hidden rounded-(--msg-radius-base) text-(length:--msg-font-size) leading-(--msg-line-height) [border:var(--msg-border)] [box-shadow:var(--msg-shadow)] backdrop-blur-(--msg-blur) cursor-pointer transition-all duration-300"
+    class="message-bubble flex w-fit max-w-(--msg-max-width) flex-col overflow-hidden rounded-(--msg-radius-base) text-(length:--msg-font-size) leading-(--msg-line-height) [border:var(--msg-border)] [box-shadow:var(--msg-shadow)] backdrop-blur-(--msg-blur) cursor-pointer"
     :class="[
       side === 'right'
         ? 'self-end rounded-br-(--msg-radius-corner)'
@@ -77,3 +77,10 @@ const highlightMap: Record<BlockHighlight, string> = {
     </div>
   </article>
 </template>
+
+<style scoped>
+[data-scrolling] .message-bubble {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+</style>

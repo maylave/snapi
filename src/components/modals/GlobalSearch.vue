@@ -18,6 +18,9 @@ import {
   useGlobalSearch,
   type SearchScope
 } from '@/composables/useGlobalSearch'
+import { UserRound } from 'lucide-vue-next'
+import { api } from '@/api/client'
+import type { ApiActions } from '@/api/protocol'
 import { useModalStore } from '@/stores/appModal'
 
 const modalStore = useModalStore()
@@ -70,6 +73,32 @@ const showResults = computed(() => {
   return query.value.trim().length > 0 || activeScope.value !== 'all'
 })
 
+const nearbyContacts = ref<ApiActions["device:nearby"]["res"]>([])
+const contactQuery = computed(() => query.value.trim().toLowerCase())
+const searchingContacts = computed(() => contactQuery.value.startsWith('@'))
+const contactMatches = computed(() => nearbyContacts.value
+  .filter(peer => peer.username?.startsWith(contactQuery.value.slice(1)))
+  .slice(0, 12))
+
+watch(searchingContacts, (searching, _, onCleanup) => {
+  if (!searching) return
+  let current = true
+  const refresh = async () => {
+    try {
+      const peers = await api.request("device:nearby")
+      if (current) nearbyContacts.value = peers
+    } catch { if (current) nearbyContacts.value = [] }
+  }
+  void api.request("device:discover").catch(() => {})
+  void refresh()
+  const timer = setInterval(refresh, 1500)
+  onCleanup(() => { current = false; clearInterval(timer) })
+})
+
+function openContact(peer: ApiActions["device:nearby"]["res"][number]) {
+  modalStore.open("peer-relationship", { ...peer, name: peer.hostname })
+}
+
 const handleClickOutside = (e: MouseEvent) => {
   if (containerRef.value && !containerRef.value.contains(e.target as Node)) {
     isFocused.value = false
@@ -112,7 +141,9 @@ const onKeyDown = (e: KeyboardEvent) => {
     navigatePrev()
   } else if (e.key === 'Enter') {
     e.preventDefault()
-    executeSelected()
+    if (searchingContacts.value) {
+      if (contactMatches.value.length === 1) openContact(contactMatches.value[0]!)
+    } else executeSelected()
   } else if (e.key === 'Escape') {
     e.preventDefault()
     if (query.value || activeScope.value !== 'all') {
@@ -229,7 +260,22 @@ const clearInput = () => {
           class="flex-1 overflow-y-auto p-2 custom-scrollbar"
         >
           <!-- СОСТОЯНИЕ А: Пустой ввод -> Показываем историю -->
-          <div v-if="!showResults" class="flex flex-col">
+          <section v-if="searchingContacts" class="space-y-1 px-2 py-2" aria-label="Контакты в локальной сети">
+            <h3 class="px-2 text-xs font-medium text-on-surface-variant">Контакты в локальной сети</h3>
+            <p v-if="!contactMatches.length" class="px-2 py-3 text-sm text-on-surface-variant">
+              {{ contactQuery === '@' ? 'Введите имя контакта после @.' : 'Поблизости нет контактов с таким именем.' }}
+            </p>
+            <button v-for="peer in contactMatches" :key="peer.deviceId" type="button"
+              class="flex w-full items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-white/10 focus-visible:outline-accent"
+              @mousedown.prevent @click="openContact(peer)">
+              <UserRound :size="19" class="shrink-0 text-accent" />
+              <span class="min-w-0">
+                <strong class="block truncate text-sm">{{ peer.hostname }}</strong>
+                <small class="block truncate text-on-surface-variant">@{{ peer.username }}</small>
+              </span>
+            </button>
+          </section>
+          <div v-else-if="!showResults" class="flex flex-col">
             <template v-if="recentSearches.length > 0">
               <div class="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-white/40">
                 <span>Недавние</span>

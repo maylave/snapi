@@ -18,7 +18,7 @@ function preferLocalAddresses(addresses:string[]):string[] {
 }
 
 const serviceTypes = ["snapi-sync", "Mes_Across_local"];
-const nearby = new Map<string, Map<string, { deviceId: string; hostname: string; ip: string; addresses: string[]; port: number }>>();
+const nearby = new Map<string, Map<string, { deviceId: string; hostname: string; username?: string; ip: string; addresses: string[]; port: number }>>();
 let refreshDiscovery: (() => void) | undefined;
 
 export function listNearbyDevices() {
@@ -29,10 +29,10 @@ export function searchForDevices() {
   refreshDiscovery?.();
 }
 
-export function Discovery(myDeviceId: string, port: number) {
+export function Discovery(myDeviceId: string, port: number, username?: string) {
   const bonjour = new Bonjour();
   const browsers = serviceTypes.map(type => {
-    bonjour.publish({ name: "Node-" + myDeviceId, type, port, txt: { deviceId: myDeviceId, hostname: hostname() } });
+    bonjour.publish({ name: "Node-" + myDeviceId, type, port, txt: { deviceId: myDeviceId, hostname: hostname(), ...(username ? { username } : {}) } });
     const browser = bonjour.find({ type });
     browser.on("up", service => {
       const deviceId = service.txt?.deviceId;
@@ -41,7 +41,7 @@ export function Discovery(myDeviceId: string, port: number) {
       const ip=addresses[0];
       if (!ip) return;
       const entries = nearby.get(deviceId) ?? new Map();
-      entries.set(type, { deviceId, hostname: String(service.txt?.hostname || service.name), ip, addresses, port: service.port });
+      entries.set(type, { deviceId, hostname: String(service.txt?.hostname || service.name), username: typeof service.txt?.username === "string" && /^[a-z0-9_-]{1,32}$/.test(service.txt.username) ? service.txt.username : undefined, ip, addresses, port: service.port });
       nearby.set(deviceId, entries);
     });
     browser.on("down", service => {

@@ -1,4 +1,6 @@
 import { api } from "@/api/client";
+import type { LocalRetention } from "@/api/protocol";
+import { localRetentionKeys } from "@/config/Settings/device";
 import { ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { useThemeStore } from "@/stores/theme"; // поправь путь под свой файл
@@ -30,6 +32,71 @@ export const useSettingsStore = defineStore("settings", () => {
   const theme = useThemeStore();
   const values = ref<Record<string, SettingValue>>(load());
   const sizeAvatar = ref<number>(2);
+  const retentionEntries = Object.entries(localRetentionKeys);
+  let retentionLoaded = false;
+  let applyingRetention = false;
+  let pendingRetention: Partial<LocalRetention> = {};
+  let savingRetention = false;
+
+  async function saveRetention() {
+    if (savingRetention || api.status.value !== "open" || !Object.keys(pendingRetention).length) return;
+    savingRetention = true;
+    const patch = pendingRetention;
+    pendingRetention = {};
+    let saved = false;
+    try {
+      await api.request("device:retention:set", patch);
+      saved = true;
+    } catch (error) {
+      pendingRetention = { ...patch, ...pendingRetention };
+      console.warn("Не удалось сохранить параметры локального хранения", error);
+    } finally {
+      savingRetention = false;
+      if (saved) void saveRetention();
+    }
+  }
+
+  async function loadRetention() {
+    try {
+      const current = await api.request("device:retention:get");
+      applyingRetention = true;
+      for (const [id, key] of retentionEntries) {
+        values.value[id] = pendingRetention[key] ?? current[key];
+      }
+      retentionLoaded = true;
+    } catch {
+      return;
+    } finally {
+      applyingRetention = false;
+    }
+    void saveRetention();
+  }
+
+  watch(
+    () => retentionEntries.map(([id]) => values.value[id]),
+    (next, previous) => {
+      if (applyingRetention) return;
+      for (const [index, [, key]] of retentionEntries.entries()) {
+        if (next[index] !== previous[index]) pendingRetention[key] = next[index] !== false;
+      }
+      if (retentionLoaded) void saveRetention();
+    },
+    { flush: "sync" },
+  );
+  api.onOpen(loadRetention);
+  if (api.status.value === "open") void loadRetention();
+
+  function syncFileTransferLimit() {
+    if (api.status.value !== "open") return;
+    void api.request("device:config:update", {
+      fileLimitEnabled: values.value.file_transfer_limit_enabled !== false,
+      maxFileSizeMb: Number(values.value.file_transfer_max_size_mb ?? 100),
+    }).catch(() => {});
+  }
+
+  watch(() => [values.value.file_transfer_limit_enabled, values.value.file_transfer_max_size_mb], syncFileTransferLimit);
+  api.onOpen(syncFileTransferLimit);
+  syncFileTransferLimit();
   watch(
     values,
     () => {
@@ -85,20 +152,19 @@ export const useSettingsStore = defineStore("settings", () => {
     const clampedSize = Math.max(1, Math.min(3, rawSize));
     return SIZE_MAP[clampedSize] ?? "w-10 h-10 top-1 left-1";
   };
-  // Выключатель анимаций: глобальное правило в main.css смотрит на этот атрибут
   watch(
-    () => values.value.animations_enabled,
-    (on) => {
-      document.documentElement.dataset.animations = on === false ? "off" : "on";
-    },
-    { immediate: true },
-  );
-
-  watch(
-    () => [values.value.liquid_glass_enabled, values.value.input_glow_enabled],
-    ([glass, glow]) => {
-      document.documentElement.classList.toggle("no-glass", glass === false);
-      document.documentElement.classList.toggle("no-input-glow", glow === false);
+    () => [
+      values.value.reduced_rendering === true,
+      values.value.animations_enabled !== false,
+      values.value.liquid_glass_enabled !== false,
+      values.value.input_glow_enabled !== false,
+    ] as const,
+    ([reduced, animations, glass, glow]) => {
+      const root = document.documentElement;
+      root.dataset.animations = reduced || !animations ? "off" : "on";
+      root.classList.toggle("reduced-rendering", reduced);
+      root.classList.toggle("no-glass", reduced || !glass);
+      root.classList.toggle("no-input-glow", reduced || !glow);
     },
     { immediate: true },
   );

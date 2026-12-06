@@ -1,2 +1,2 @@
 // Автоматически сгенерировано scripts/bump-version.mjs
-export const APP_VERSION = '0.20.4';
+export const APP_VERSION = '0.20.5';

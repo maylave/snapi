@@ -11,6 +11,9 @@ import App from "./App.vue";
 import router from "./router";
 
 import { registerModals } from "@/config/registerModals";
+// The app supplies its own chat and message context menus.
+document.addEventListener("contextmenu", (event) => event.preventDefault(), { capture: true });
+
 const app = createApp(App);
 
 const pinia = createPinia();

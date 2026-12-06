@@ -1,10 +1,11 @@
+import { peerAccess, peerCanAccessChat } from "./peerAccess.js";
 // handlers.ts
 import { logDiagnostic } from "../services/diagnostics.js";
 import { recordPeerTraffic } from "./NetworkManager.js";
 import { FileManager } from "./FileManager.js";
 import { MessageController } from "../controllers/MessageController.js";
 import { ChatController } from "../controllers/ChatController.js";
-import { getDeviceTransferConfig } from "../api/deviceHandlers.js";
+import { getDeviceTransferConfig, requestDeviceHistory } from "../api/deviceHandlers.js";
 
 function isChatAllowedForSync(chatId?: string): boolean {
   const cfg = getDeviceTransferConfig();
@@ -19,7 +20,15 @@ export async function handleTextPacket(
   messageController: MessageController,
   chatController: ChatController,
 ) {
-  if (!message?.type) return;
+  if (!message?.type || typeof message.senderDeviceId !== "string") return;
+  const peerId = message.senderDeviceId;
+  const scope = peerAccess(peerId);
+  if (scope.mode === "none") return;
+
+  if (message.type === "SYNC_OFFER") {
+    requestDeviceHistory(peerId);
+    return;
+  }
 
   if (message.type === "SYNC_REQUEST") {
     const requested = message.syncAllMessages === true ? null :
@@ -28,10 +37,10 @@ export async function handleTextPacket(
     const byId = new Map(nodes.map(node => [node.id, node]));
     for (const chat of nodes) {
       if (ws.readyState !== 1) return;
-      if (chat.type !== "chat" || !isChatAllowedForSync(chat.id) || (requested && !requested.has(chat.id))) continue;
-      const ancestry = [chat];
+      if (chat.type !== "chat" || !isChatAllowedForSync(chat.id) || !peerCanAccessChat(peerId, chat.id) || (requested && !requested.has(chat.id))) continue;
+      const ancestry = scope.mode === "all" ? [chat] : [{ id: chat.id, name: chat.name, type: "chat", parentId: null }];
       const visited = new Set([chat.id]);
-      for (let parent = chat.parentId; parent && !visited.has(parent);) {
+      for (let parent = scope.mode === "all" ? chat.parentId : null; parent && !visited.has(parent);) {
         const node = byId.get(parent);
         if (!node) break;
         visited.add(parent);
@@ -41,7 +50,8 @@ export async function handleTextPacket(
       for (let offset = 0; ; offset += 50) {
         const messages = await messageController.loadMessagesChunk(chat.id, 50, offset);
         if (ws.readyState !== 1) return;
-        for (const item of messages) FileManager.sendMessageFiles(ws, item.content);
+        if (peerAccess(peerId).mode !== scope.mode || !peerCanAccessChat(peerId, chat.id)) return;
+        for (const item of messages) FileManager.sendMessageFiles(ws, item.content, chat.id);
         recordPeerTraffic(ws);
         await new Promise<void>((resolve, reject) => {
           ws.send(JSON.stringify({type:"SYNC_HISTORY",chatId:chat.id,nodes:offset === 0 ? ancestry : [],messages}),
@@ -55,15 +65,18 @@ export async function handleTextPacket(
 
   if (message.type === "SYNC_HISTORY") {
     const {chatId, nodes, messages, senderDeviceId} = message;
-    if (typeof chatId !== "string" || !isChatAllowedForSync(chatId) ||
+    if (typeof chatId !== "string" || !isChatAllowedForSync(chatId) || !peerCanAccessChat(peerId, chatId) ||
       !Array.isArray(nodes) || !Array.isArray(messages) || messages.length > 50) return;
     logDiagnostic("history.batch", messages.length + " messages");
     for (const node of nodes) {
-      if (node?.id && (node.id === chatId || node.type === "folder")) {
-        await chatController.handleIncomingPacket({type:"NODE_SYNC", senderDeviceId, payload:{action:"CREATE",data:{node}}});
+      if (peerAccess(peerId).mode !== scope.mode || !peerCanAccessChat(peerId, chatId)) return;
+      if (node?.id && ((node.id === chatId && node.type === "chat") || (scope.mode === "all" && node.type === "folder"))) {
+        const incomingNode = scope.mode === "all" ? node : { id: chatId, name: node.name, type: "chat", parentId: null };
+        await chatController.handleIncomingPacket({type:"NODE_SYNC", senderDeviceId, payload:{action:"CREATE",data:{node:incomingNode}}});
       }
     }
     for (const item of messages) {
+      if (!peerCanAccessChat(peerId, chatId)) return;
       if (item?.chatId !== chatId) continue;
       await messageController.handleIncomingPacket({
         type:"MESSAGE_SYNC", senderDeviceId,
@@ -74,11 +87,12 @@ export async function handleTextPacket(
   }
 
   if (message.type === "FILE_REQUEST") {
-    if (typeof message.fileId === "string") FileManager.sendMessageFiles(ws,{blocks:[{fileId:message.fileId}]});
+    if (scope.mode === "all" && typeof message.fileId === "string") FileManager.sendMessageFiles(ws,{blocks:[{fileId:message.fileId}]});
     return;
   }
 
   if (message.type === "FILE_INCOMING") {
+    if (scope.mode !== "all" && (!message.meta?.fileId || !peerCanAccessChat(peerId, message.meta.chatId))) return;
     const accepted = FileManager.expectFile(ws, message.meta || {});
     if (!accepted) {
       ws.send(
@@ -93,8 +107,11 @@ export async function handleTextPacket(
   }
 
   if (message.type === "MESSAGE_SYNC") {
-    const chatId = message.chatId ?? message.payload?.chatId ?? message.payload?.data?.message?.chatId ?? message.payload?.data?.chatId ?? message.nodeId;
-    if (!isChatAllowedForSync(chatId)) {
+    const action = message.payload?.action;
+    const data = message.payload?.data;
+    if (scope.mode !== "all" && action !== "NEW_MESSAGE") return;
+    const chatId = action === "NEW_MESSAGE" ? data?.message?.chatId : data?.chatId;
+    if ((scope.mode !== "all" && !peerCanAccessChat(peerId, chatId)) || !isChatAllowedForSync(chatId)) {
       console.log(
         `[Sync] Сообщение для чата ${chatId} пропущено по настройкам синхронизации`,
       );
@@ -104,13 +121,13 @@ export async function handleTextPacket(
     return;
   }
 
-  if (message.type === "NODE_SYNC") {
+  if (message.type === "NODE_SYNC" && scope.mode === "all") {
     await chatController.handleIncomingPacket(message);
   }
 }
 
-export async function handleBinaryPacket(ws: any, buffer: Buffer) {
-  const savedMeta = FileManager.receiveBinary(ws, buffer);
+export async function handleBinaryPacket(ws: any, buffer: Buffer, peerId: string) {
+  const savedMeta = FileManager.receiveBinary(ws, buffer, meta => peerAccess(peerId).mode === "all" || peerCanAccessChat(peerId, meta.chatId));
   const sender = ws.deviceId || "unknown-device";
 
   if (savedMeta) {

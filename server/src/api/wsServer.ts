@@ -39,6 +39,7 @@ export class WsServerManager {
       wsUrl: `ws://127.0.0.1:${port}`,
       httpUrl: `http://127.0.0.1:${port}`,
       pid: process.pid,
+      workingDirectory: process.cwd(),
       timestamp: Date.now(),
     }, null, 2);
 

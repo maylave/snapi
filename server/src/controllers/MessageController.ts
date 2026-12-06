@@ -1,3 +1,5 @@
+import { retainedContent } from "../services/localRetention.js";
+import { peerAccess, peerCanAccessChat } from "../network/peerAccess.js";
 import fs from "fs";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
@@ -7,7 +9,7 @@ import { appServer } from "../api/AppServer.js";
 import { notificationService } from "../services/NotificationService.js";
 
 import { FileManager } from "../network/FileManager.js";
-import { sendTextToDevice, activePeers, activeDeviceSockets } from "../network/NetworkManager.js";
+import { sendTextToDevice, activeDeviceSockets } from "../network/NetworkManager.js";
 
 export type MessageAction =
   | "NEW_MESSAGE"
@@ -49,12 +51,17 @@ export class MessageController {
       content,
     });
 
-    for (const device of await this.userController.getAllTrustedDevices()) {
-      const socket = activeDeviceSockets.get(device.deviceId);
-      if (socket) FileManager.sendMessageFiles(socket, content);
-    }
-    await this.broadcastMessageEvent("NEW_MESSAGE", { message });
     appServer.notifyNewMessage(chatId, message);
+
+    try {
+      for (const device of await this.userController.getAllTrustedDevices()) {
+        const socket = activeDeviceSockets.get(device.deviceId);
+        if (socket && peerCanAccessChat(device.deviceId, chatId)) FileManager.sendMessageFiles(socket, content, chatId);
+      }
+      await this.broadcastMessageEvent("NEW_MESSAGE", { message });
+    } catch (error) {
+      console.warn("[Sync] Message saved locally; peer delivery failed:", error);
+    }
 
     return message;
   }
@@ -90,33 +97,6 @@ export class MessageController {
   }
 
   // ==========================================
-  // 2. ОПТИМИЗИРОВАННАЯ РАБОТА С ФАЙЛАМИ
-  // ==========================================
-
-  // Метод больше не создает сообщение в БД. Он только пушит байты по P2P-сети.
-  async broadcastFileToPeers(filePath: string, fileName: string) {
-    appServer.notifyFileTransfer(fileName, fileName, 0, "upload", "started");
-
-    try {
-      FileManager.broadcastFile(filePath, fileName, fileName, activePeers);
-
-      appServer.notifyFileTransfer(
-        fileName,
-        fileName,
-        100,
-        "upload",
-        "completed",
-      );
-
-      return { success: true, fileName };
-    } catch (error: any) {
-      appServer.notifyFileTransfer(fileName, fileName, 0, "upload", "error");
-      appServer.notifyError("Ошибка передачи файла", error.message);
-      throw error;
-    }
-  }
-
-  // ==========================================
   // 3. СЕТЕВЫЕ ДЕЙСТВИЯ (Входящие P2P пакеты)
   // ==========================================
 
@@ -143,8 +123,16 @@ export class MessageController {
 
       switch (action) {
         case "NEW_MESSAGE":
-          if (!(await this.messageRepo.saveRawMessage(data.message))) break;
-          appServer.notifyNewMessage(data.message.chatId, data.message);
+          {
+            const { content, complete } = retainedContent(data.message.content);
+            const saved = content && await this.messageRepo.saveRawMessage({ ...data.message, content });
+            if (data.history) {
+              if (saved) appServer.notifyNewMessage(data.message.chatId, { ...data.message, content });
+              break;
+            }
+            if (complete && !saved) break;
+            appServer.notifyNewMessage(data.message.chatId, { ...data.message, transient: !complete });
+          }
           if (!data.history && (process.platform === "win32" || process.env.SNAPI_ANDROID_NOTIFICATION_TOKEN)) {
             const preview = data.message.content?.blocks?.find((block:any)=>block.type==="text")?.text;
             void notificationService.send({type:"message",title:"Новое сообщение в Snapi",body:typeof preview==="string" ? preview.slice(0,180) : "Получено вложение"}).catch(()=>{});
@@ -153,10 +141,13 @@ export class MessageController {
 
         case "EDIT_MESSAGE":
           // Теперь ожидается поле content вместо text
-          await this.messageRepo.updateMessage(
-            data.message.id,
-            data.message.content,
-          );
+          {
+            const { content, complete } = retainedContent(data.message.content);
+            if (content && await this.messageRepo.getMessageById(data.message.id)) {
+              await this.messageRepo.updateMessage(data.message.id, content);
+            }
+            if (!complete) break;
+          }
           appServer.notify("message:edited", {
             messageId: data.message.id,
             newContent: data.message.content,
@@ -203,7 +194,12 @@ export class MessageController {
     const trustedDevices = await this.userController.getAllTrustedDevices();
 
     for (const device of trustedDevices) {
-      sendTextToDevice(device.deviceId, packet);
+      if (action === "NEW_MESSAGE" ? !peerCanAccessChat(device.deviceId, data.message?.chatId) : peerAccess(device.deviceId).mode !== "all") continue;
+      try {
+        sendTextToDevice(device.deviceId, packet);
+      } catch (error) {
+        console.warn("[Sync] Peer delivery failed:", error);
+      }
     }
   }
 

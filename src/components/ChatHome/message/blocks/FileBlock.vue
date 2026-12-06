@@ -14,7 +14,8 @@ import {
   AlertCircle
 } from "lucide-vue-next";
 
-import { attachmentDownloadUrl } from "@/api/files";
+import { api } from "@/api/client";
+import { attachmentDownloadUrl, fileUrl } from "@/api/files";
 import type { Message } from "@/types/message";
 
 type FileBlockType = Extract<
@@ -39,6 +40,7 @@ type DownloadState =
   | "error";
 
 const state = ref<DownloadState>("idle");
+const downloadError = ref("");
 
 const progress = ref(0);
 const receivedBytes = ref(0);
@@ -104,7 +106,7 @@ const statusText = computed(() => {
       return "Скачивание отменено";
 
     case "error":
-      return "Ошибка скачивания";
+      return downloadError.value || "Ошибка скачивания";
 
     default:
       return props.block.size || "Файл";
@@ -138,10 +140,13 @@ const downloadFile = async (): Promise<void> => {
   }
 
   resetState();
+  downloadError.value = "";
+  const fileId = props.block.fileId;
+  const url = attachmentDownloadUrl(fileId ? fileUrl(fileId) : props.block.url);
 
   if (isTauri() && /Android/i.test(navigator.userAgent)) {
     const link = document.createElement("a");
-    link.href = attachmentDownloadUrl(props.block.url);
+    link.href = url;
     link.download = props.block.name;
     document.body.appendChild(link);
     link.click();
@@ -158,14 +163,19 @@ const downloadFile = async (): Promise<void> => {
 
   try {
 
-    const response = await fetch(
-      attachmentDownloadUrl(props.block.url),
-      {
-        signal: currentController.signal
+    const request = () => fetch(url, { signal: currentController.signal, cache: "no-store" });
+    let response = await request();
+    if (response.status === 404 && fileId) {
+      downloadError.value = "Файла нет на этом устройстве";
+      const result = await api.request("file:recover", { fileId });
+      for (let attempt = 0; result.requested && attempt < 8 && response.status === 404; attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 500));
+        if (currentController.signal.aborted) return;
+        response = await request();
       }
-    );
-
+    }
     if (!response.ok) {
+      if (response.status === 404) downloadError.value = "Нет копии файла. Попросите отправить его заново";
       throw new Error(`HTTP ${response.status}`);
     }
 
@@ -221,11 +231,11 @@ const downloadFile = async (): Promise<void> => {
         "application/octet-stream"
     });
 
-    const url = URL.createObjectURL(blob);
+    const blobUrl = URL.createObjectURL(blob);
 
     const link = document.createElement("a");
 
-    link.href = url;
+    link.href = blobUrl;
     link.download = props.block.name;
 
     document.body.appendChild(link);
@@ -234,7 +244,7 @@ const downloadFile = async (): Promise<void> => {
     link.remove();
 
     setTimeout(() => {
-      URL.revokeObjectURL(url);
+      URL.revokeObjectURL(blobUrl);
     }, 60_000);
 
     // Успешное завершение
@@ -254,7 +264,6 @@ const downloadFile = async (): Promise<void> => {
 
     state.value = "error";
 
-    resetTimer = setTimeout(resetState, 4000);
 
   } finally {
 

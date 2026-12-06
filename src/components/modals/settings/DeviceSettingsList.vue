@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref,watch,watchEffect} from "vue";
 import {ArrowLeftRight, CircleCheck, CircleDot, CircleOff, ShieldAlert, Smartphone} from "lucide-vue-next";
+import {invoke, isTauri} from "@tauri-apps/api/core";
 import {openUrl} from "@tauri-apps/plugin-opener";
+import {useNodeStore} from "@/stores/node";
 import {useModalStore} from "@/stores/appModal";
 import {SnapiQR} from "@/utils/snapiQr";
 import {api} from "@/api/client";
@@ -35,6 +37,63 @@ async function loadLogs(){
   try { logs.value=await api.request("device:logs"); logStatus.value=""; }
   catch { logStatus.value="Журнал недоступен. Проверьте подключение и версию сервера."; }
 }
+const restartingBackend = ref(false);
+const restartStatus = ref("");
+let cancelRestartWait: (() => void) | undefined;
+
+const desktopBackend = isTauri() && /Windows|Linux/i.test(platform) && !/Android/i.test(platform);
+const controllingBackend = ref(false);
+
+async function changeBackendState(start: boolean) {
+  if (controllingBackend.value || restartingBackend.value) return;
+  controllingBackend.value = true;
+  restartStatus.value = start ? "Запускаем фоновый сервер…" : "Останавливаем сервер…";
+  try {
+    if (start) await invoke("start_local_backend");
+    else await api.request("app:stop-backend");
+    const deadline = Date.now() + 25000;
+    while ((api.status.value === "open") !== start && Date.now() < deadline) {
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if ((api.status.value === "open") !== start) throw new Error("Сервер не сменил состояние вовремя.");
+    restartStatus.value = start ? "Фоновый сервер подключён." : "Сервер остановлен. Открыта локальная история.";
+    if (start) void refresh();
+  } catch (error) {
+    restartStatus.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    controllingBackend.value = false;
+  }
+}
+
+async function restartBackend() {
+  if (restartingBackend.value) return;
+  restartingBackend.value = true;
+  restartStatus.value = "Перезапускаем бэкенд…";
+  try {
+    await api.request("app:restart-backend");
+    await new Promise<void>((resolve, reject) => {
+      const stop = api.onOpen(() => {
+        cancelRestartWait?.();
+        resolve();
+      });
+      const timeout = setTimeout(() => {
+        cancelRestartWait?.();
+        reject(new Error("Бэкенд не подключился за 25 секунд."));
+      }, 25000);
+      cancelRestartWait = () => {
+        clearTimeout(timeout);
+        stop();
+        cancelRestartWait = undefined;
+      };
+    });
+    restartStatus.value = "Бэкенд снова подключён.";
+    void refresh();
+  } catch (error) {
+    restartStatus.value = error instanceof Error ? error.message : "Не удалось перезапустить бэкенд.";
+  } finally {
+    restartingBackend.value = false;
+  }
+}
 async function testNotification(){
   try {
     const result=await api.request("notification:test");
@@ -62,6 +121,52 @@ const visibleDevices=computed(()=>{
       .map(device=>({...device,status:"discovered"})),
   ];
 });
+const nodeStore = useNodeStore();
+const shareableChats = computed(() => nodeStore.nodes.filter(node => node.type === "chat"));
+const accessDevice = ref("");
+const accessMode = ref<"none" | "chat" | "all">("none");
+const accessChat = ref("");
+const accessMinutes = ref(0);
+const savingAccess = ref(false);
+const accessStatus = ref("");
+
+function editAccess(device: DeviceInfo) {
+  accessDevice.value = device.deviceId;
+  accessMode.value = device.access?.mode ?? "none";
+  accessChat.value = device.access?.chatId ?? "";
+  accessMinutes.value = 0;
+  accessStatus.value = "";
+}
+
+async function saveAccess() {
+  if (savingAccess.value) return;
+  savingAccess.value = true;
+  accessStatus.value = "";
+  try {
+    await api.request("device:access:set", {
+      deviceId: accessDevice.value, mode: accessMode.value,
+      chatId: accessChat.value.trim(), minutes: accessMinutes.value,
+    });
+    accessStatus.value = "Доступ обновлён.";
+    await refresh();
+  } catch (error) {
+    accessStatus.value = error instanceof Error ? error.message : "Не удалось изменить доступ.";
+  } finally {
+    savingAccess.value = false;
+  }
+}
+
+async function copyChatId() {
+  try {
+    await navigator.clipboard.writeText(accessChat.value.trim());
+    accessStatus.value = "Код чата скопирован.";
+  } catch {
+    accessStatus.value = "Код можно выделить и скопировать из поля.";
+  }
+}
+
+const loadingDevices = ref(true);
+const searchingDevices = ref(false);
 let refreshId=0;
 let timer:ReturnType<typeof setInterval>;
 async function refresh(){
@@ -71,11 +176,14 @@ async function refresh(){
     api.request("device:diagnostics"),
   ]);
   if(revision!==refreshId)return;
-  if(saved.status==="fulfilled")devices.value=saved.value;
-  if(found.status==="fulfilled")nearby.value=found.value;
-  if(diagnostics.status==="fulfilled")info.value=diagnostics.value;
+  if (saved.status === "fulfilled" && JSON.stringify(saved.value) !== JSON.stringify(devices.value)) devices.value = saved.value;
+  if (found.status === "fulfilled" && JSON.stringify(found.value) !== JSON.stringify(nearby.value)) nearby.value = found.value;
+  if (diagnostics.status === "fulfilled" && JSON.stringify(diagnostics.value) !== JSON.stringify(info.value)) info.value = diagnostics.value;
+  loadingDevices.value = false;
 }
 async function search(){
+  if (searchingDevices.value) return;
+  searchingDevices.value = true;
   error.value="";
   try{await api.request("device:discover");await refresh()}
   catch(e){
@@ -83,6 +191,9 @@ async function search(){
     error.value=api.status.value==="open"
       ? "Сервер подключён, но поиск не запустился. "+details
       : "Нет соединения с локальным сервером Snapi.";
+  } finally {
+    searchingDevices.value = false;
+    loadingDevices.value = false;
   }
 }
 const syncStatus = ref("");
@@ -102,20 +213,34 @@ async function syncNow() {
     syncing.value = false;
   }
 }
-async function approve(deviceId:string){
-  error.value="";
-  try{await api.request("device:approve",{deviceId});await refresh()}
-  catch{error.value="Не удалось разрешить подключение"}
+function chooseRelationship(device: DeviceInfo) {
+  modal.open("peer-relationship", {
+    deviceId: device.deviceId,
+    name: device.hostname || "Устройство " + device.deviceId.slice(-6),
+  });
 }
 async function connect(address:string,peerPort:number){
   if(connecting.value)return;
   error.value="";
   connecting.value=true;
-  try{await api.request("device:connect",{ip:address.trim(),port:peerPort});await refresh()}
+  try{
+    const {device} = await api.request("device:connect",{ip:address.trim(),port:peerPort});
+    await refresh();
+    if (device?.status === "pending") chooseRelationship(device);
+  }
   catch{error.value="Не удалось подключиться. Проверьте IP, P2P-порт и доступ к локальной сети."}
   finally{connecting.value=false}
 }
 const modal = useModalStore();
+const username = ref("");
+onMounted(async () => {
+  if (props.diagnostics) return;
+  try { username.value = (await api.request("app:me"))?.username ?? ""; } catch {}
+});
+async function copyUsername() {
+  try { await navigator.clipboard.writeText("@" + username.value); copyStatus.value = "Имя скопировано"; }
+  catch { copyStatus.value = "Выделите имя и скопируйте вручную"; }
+}
 const scanner = ref<HTMLDetailsElement>();
 const qrDialog = ref<HTMLDialogElement>();
 const copyStatus = ref("");
@@ -293,7 +418,7 @@ const unsubscribe=[
   api.on("device:status-changed",refresh),
 ];
 onMounted(()=>{void search();if(props.diagnostics)void loadLogs();timer=setInterval(refresh,3000)});
-onUnmounted(()=>{closeCamera();refreshId++;clearInterval(timer);unsubscribe.forEach(stop=>stop())});
+onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(timer);unsubscribe.forEach(stop=>stop())});
 </script>
 
 <template>
@@ -301,6 +426,10 @@ onUnmounted(()=>{closeCamera();refreshId++;clearInterval(timer);unsubscribe.forE
     <section v-if="!diagnostics" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
       <h3 class="font-semibold">Подключить устройство</h3>
       <div class="flex flex-wrap gap-2">
+        <div v-if="username" class="flex flex-wrap items-center gap-2">
+          <span class="text-sm">Моё имя в сети <strong class="text-accent">@{{ username }}</strong></span>
+          <UiButton label="Копировать имя" @click="copyUsername" />
+        </div>
         <UiButton label="Показать мой QR-код" @click="openPairingDialog" />
       </div>
       <details ref="scanner" class="space-y-2" @toggle="!($event.currentTarget as HTMLDetailsElement).open && closeCamera()">
@@ -375,10 +504,17 @@ onUnmounted(()=>{closeCamera();refreshId++;clearInterval(timer);unsubscribe.forE
     <section v-if="diagnostics" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
       <h3 class="font-semibold">Журнал диагностики</h3>
       <div class="flex flex-wrap gap-2">
+        <UiButton v-if="desktopBackend" label="Перезапустить бэкенд"
+          :disabled="controllingBackend || restartingBackend || api.status.value !== 'open'" @click="restartBackend" />
+        <UiButton v-if="desktopBackend && api.status.value === 'open'" label="Остановить сервер"
+          :disabled="controllingBackend || restartingBackend" @click="changeBackendState(false)" />
+        <UiButton v-else-if="desktopBackend" label="Запустить сервер в фоне"
+          :disabled="controllingBackend || restartingBackend" @click="changeBackendState(true)" />
         <UiButton label="Обновить журнал" @click="loadLogs" />
         <UiButton label="Скопировать" :disabled="!logs.length" @click="copyLogs" />
         <UiButton v-if="/Windows/i.test(platform)" label="Тест уведомления Windows" @click="testNotification" />
       </div>
+      <p v-if="restartStatus" role="status">{{ restartStatus }}</p>
       <p v-if="logStatus" role="status">{{ logStatus }}</p>
       <pre v-if="logText" class="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{{ logText }}</pre>
       <p v-else class="text-(--menu-text-muted)">Событий пока нет.</p>
@@ -395,13 +531,24 @@ onUnmounted(()=>{closeCamera();refreshId++;clearInterval(timer);unsubscribe.forE
     <div class="flex flex-wrap items-center justify-between gap-2">
       <h3 class="font-semibold">Устройства в сети</h3>
       <div class="flex flex-wrap gap-2">
-        <UiButton label="Обновить список" @click="search" />
+        <UiButton :label="searchingDevices ? 'Ищем устройства…' : 'Обновить список'" :disabled="searchingDevices" @click="search" />
         <UiButton v-if="!diagnostics && hasTrustedConnection" label="Синхронизировать" :disabled="syncing" @click="syncNow" />
       </div>
     </div>
     <p v-if="syncStatus" role="status">{{ syncStatus }}</p>
     <p v-if="error" role="alert" class="text-(--color-error)">{{ error }}</p>
-    <p v-if="!visibleDevices.length" role="status" class="text-(--menu-text-muted)">Устройства Snapi пока не найдены</p>
+    <div v-if="!visibleDevices.length && (loadingDevices || searchingDevices)" role="status" class="space-y-2">
+      <span class="sr-only">Загружаем устройства</span>
+      <div v-for="row in 2" :key="row" aria-hidden="true"
+        class="flex items-center gap-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4 motion-safe:animate-pulse">
+        <div class="size-9 shrink-0 rounded-lg bg-(--color-surface-container-high)"></div>
+        <div class="flex-1 space-y-2">
+          <div class="h-3 w-1/2 rounded bg-(--color-surface-container-high)"></div>
+          <div class="h-2 w-1/3 rounded bg-(--color-surface-container-high)"></div>
+        </div>
+      </div>
+    </div>
+    <p v-else-if="!visibleDevices.length" role="status" class="text-(--menu-text-muted)">Устройства Snapi пока не найдены</p>
     <ul v-else class="space-y-2">
       <li v-for="device in visibleDevices" :key="device.deviceId" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
         <div class="flex items-center gap-3"><Smartphone :size="20" class="shrink-0 text-accent"/><span class="break-all font-medium">{{ device.hostname || (diagnostics ? device.deviceId : "Устройство " + device.deviceId.slice(-6).toUpperCase()) }}</span></div>
@@ -414,7 +561,50 @@ onUnmounted(()=>{closeCamera();refreshId++;clearInterval(timer);unsubscribe.forE
           <template v-else-if="device.status==='discovered'"><CircleDot :size="16" class="text-accent"/> Найдено в сети</template>
           <template v-else><CircleOff :size="16" class="text-(--menu-text-muted)"/> Доверенное · без соединения</template>
         </p>
-        <UiButton v-if="device.status==='pending'" label="Разрешить" @click="approve(device.deviceId)" />
+        <div v-if="device.status === 'trusted' && !diagnostics" class="space-y-2 border-t border-(--menu-border) pt-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span>{{ device.access?.mode === "all" ? "Доступ ко всем чатам" : device.access?.mode === "chat" ? "Доступ к одному чату" : "Чаты закрыты" }}</span>
+            <UiButton label="Настроить доступ" @click="editAccess(device)" />
+          </div>
+          <p v-if="device.access?.expiresAt" class="text-(--menu-text-muted)">До {{ new Date(device.access.expiresAt).toLocaleString() }}</p>
+          <form v-if="accessDevice === device.deviceId" class="space-y-3" @submit.prevent="saveAccess">
+            <label class="flex flex-wrap items-center gap-2">
+              Чаты
+              <select v-model="accessMode" class="rounded-md bg-(--menu-bg) p-2 text-on-surface">
+                <option value="none">Не делиться</option>
+                <option value="chat">Один чат</option>
+                <option value="all">Все чаты</option>
+              </select>
+            </label>
+            <div v-if="accessMode === 'chat'" class="space-y-2">
+              <label class="flex flex-wrap gap-2">
+                Мой чат
+                <select :value="accessChat" @change="accessChat = ($event.target as HTMLSelectElement).value"
+                  class="max-w-full rounded-md bg-(--menu-bg) p-2 text-on-surface">
+                  <option value="">Выбрать чат</option>
+                  <option v-for="chat in shareableChats" :key="chat.id" :value="chat.id">{{ chat.label }}</option>
+                </select>
+              </label>
+              <div class="flex flex-wrap items-center gap-2">
+                <UiInput v-model="accessChat" aria-label="Код общего чата" placeholder="Код общего чата" />
+                <UiButton label="Копировать код" :disabled="!accessChat" @click="copyChatId" />
+              </div>
+              <p class="text-(--menu-text-muted)">На втором устройстве выберите «Один чат» и введите тот же код.</p>
+            </div>
+            <label v-if="accessMode !== 'none'" class="flex flex-wrap items-center gap-2">
+              Срок
+              <select v-model.number="accessMinutes" class="rounded-md bg-(--menu-bg) p-2 text-on-surface">
+                <option :value="0">До отключения вручную</option>
+                <option :value="15">15 минут</option>
+                <option :value="60">1 час</option>
+                <option :value="480">8 часов</option>
+              </select>
+            </label>
+            <UiButton label="Сохранить доступ" :disabled="savingAccess || (accessMode === 'chat' && !accessChat.trim())" @click="saveAccess" />
+            <p v-if="accessStatus" role="status">{{ accessStatus }}</p>
+          </form>
+        </div>
+        <UiButton v-if="device.status==='pending'" label="Разрешить" @click="chooseRelationship(device)" />
         <UiButton v-if="device.ip && device.port && !device.connected && device.status!=='blocked'"
           label="Подключить" :disabled="connecting" @click="connect(device.ip,device.port)" />
         <UiButton v-else-if="diagnostics && device.status==='trusted' && !device.connected && (device.ip || device.ipAddress)"

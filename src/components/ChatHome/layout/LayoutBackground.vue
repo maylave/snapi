@@ -37,7 +37,7 @@ defineProps<{
       class="absolute inset-0 bg-cover bg-center bg-no-repeat"
       :style="{ backgroundImage: `url('${background.value}')` }"
     >
-      <div class="absolute inset-0 bg-black/30 backdrop-blur-[1px]" />
+      <div class="absolute inset-0 bg-black/30" />
     </div>
 
     <div

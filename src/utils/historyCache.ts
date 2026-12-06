@@ -1,0 +1,18 @@
+export function readHistoryCache<T>(kind: "nodes" | "messages"): T[] {
+  try {
+    const value: unknown = JSON.parse(localStorage.getItem("snapi.history." + kind) ?? "[]");
+    return Array.isArray(value) ? value : [];
+  } catch {
+    return [];
+  }
+}
+
+export function writeHistoryCache<T>(kind: "nodes" | "messages", value: T[]) {
+  try {
+    const key = "snapi.history." + kind;
+    const serialized = JSON.stringify(value);
+    if (serialized.length <= 1_000_000) localStorage.setItem(key, serialized);
+  } catch {
+    // SQLite remains the source of truth if browser storage is unavailable or full.
+  }
+}

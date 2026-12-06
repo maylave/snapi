@@ -1,3 +1,4 @@
+import { peerAccess } from "../network/peerAccess.js";
 // back/src/controllers/ChatController.ts
 import { ChatDbService } from "../repositories/ChatRepository.js";
 import { UserController } from "./UserController.js";
@@ -164,7 +165,7 @@ export class ChatController {
     const trustedDevices = await this.userController.getAllTrustedDevices();
 
     for (const device of trustedDevices) {
-      sendTextToDevice(device.deviceId, packet);
+      if (peerAccess(device.deviceId).mode === "all") sendTextToDevice(device.deviceId, packet);
     }
   }
 }

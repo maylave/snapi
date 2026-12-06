@@ -1,8 +1,10 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { hostname } from "node:os";
+import { peerAccess } from "./network/peerAccess.js";
 import { eq } from "drizzle-orm";
 import { Discovery, searchForDevices } from "./network/DeviceDiscoverer.js";
 import { db, databasePath } from "./db/db.js";
@@ -45,6 +47,7 @@ export async function startApp() {
   }
   const myDeviceId = fs.readFileSync(identityPath, "utf8").trim();
   const accountId = myDeviceId;
+  const username = 'snapi-' + myDeviceId.replace(/-/g, '').slice(0, 12).toLowerCase();
   await db.insert(usersTable).values({ name: hostname(), accountId }).onConflictDoNothing();
   const [profile] = await db.select().from(usersTable).where(eq(usersTable.accountId, accountId));
   let userName = profile?.name ?? hostname();
@@ -127,7 +130,7 @@ export async function startApp() {
     ws.on("close", () => {
       if (historyRequested.has(ws)) searchForDevices();
     });
-    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: hostname(), port: peerPort }));
+    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: userName, port: peerPort }));
   });
   onTextMessage(async (ws, msg, address) => {
     try {
@@ -151,11 +154,21 @@ export async function startApp() {
           }
           activeDeviceSockets.set(peerId, ws);
           ws.send(JSON.stringify({type:"PEER_TRUST",trusted:device?.status === "trusted"}));
+          if (device?.status === "trusted" && peerAccess(peerId).chatId?.startsWith("contact-")) {
+            ws.send(JSON.stringify({ type: "PEER_INVITE", contact: true }));
+          }
         }
         return;
       }
       const peerId = peerIds.get(ws);
       if (!peerId || activeDeviceSockets.get(peerId) !== ws) return;
+      if (msg.type === "PEER_INVITE") {
+        const device = (await userController.listDevices()).find(item => item.deviceId === peerId);
+        if (!device || device.status === "blocked" || (device.status === "trusted" && peerAccess(peerId).mode !== "none")) return;
+        const [profile] = await db.select().from(usersTable).where(eq(usersTable.accountId, peerId));
+        appServer.notify("device:invitation", { device: { ...device, hostname: profile?.name }, contact: msg.contact === true });
+        return;
+      }
       if (msg.type === "PEER_TRUST") {
         if (msg.trusted === true) {
           remoteTrust.add(ws);
@@ -166,7 +179,7 @@ export async function startApp() {
         }
         return;
       }
-      if (!(await userController.isDeviceTrusted(peerId))) return;
+      if (!remoteTrust.has(ws) || !(await userController.isDeviceTrusted(peerId))) return;
       recordPeerTraffic(ws);
       await handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController);
     } catch (error) {
@@ -175,9 +188,9 @@ export async function startApp() {
   });
   onBinaryMessage(async (ws, buf) => {
     const peerId = peerIds.get(ws);
-    if (peerId && activeDeviceSockets.get(peerId) === ws && await userController.isDeviceTrusted(peerId)) {
+    if (peerId && remoteTrust.has(ws) && activeDeviceSockets.get(peerId) === ws && await userController.isDeviceTrusted(peerId)) {
       recordPeerTraffic(ws);
-      await handleBinaryPacket(ws, buf).catch(error => console.warn('[P2P]', error));
+      await handleBinaryPacket(ws, buf, peerId).catch(error => console.warn('[P2P]', error));
     }
   });
   const peerPortFile = path.join(path.dirname(databasePath), "peer-port");
@@ -195,7 +208,7 @@ export async function startApp() {
         peerPort = address.port;
         try { fs.writeFileSync(peerPortFile, String(peerPort)); } catch {}
         console.log("[P2P] Порт для подключения: " + peerPort);
-        const stopDiscovery = Discovery(myDeviceId, peerPort);
+        const stopDiscovery = Discovery(myDeviceId, peerPort, username);
         peerServer.once("close", stopDiscovery);
       }
     });
@@ -205,7 +218,13 @@ export async function startApp() {
   // Регистрация хендлеров для UI
   registerChatHandlers(chatController);
   registerMessageHandlers(messageController);
-  registerDeviceHandlers(userController, () => peerPort, onTrustChange);
+  registerDeviceHandlers(userController, () => peerPort, onTrustChange, myDeviceId, async (id, peerId) => {
+    const [profile] = await db.select().from(usersTable).where(eq(usersTable.accountId, peerId));
+    const [node] = await db.insert(nodes).values({
+      id, type: "chat", name: profile?.name || "Контакт " + peerId.slice(-6),
+    }).onConflictDoNothing().returning();
+    if (node) appServer.notifyChatCreated(node);
+  }, socket => peerIds.get(socket));
   registerNotificationHandlers();
 
   // Отправка системного уведомления о запуске программы (один раз)
@@ -222,10 +241,67 @@ export async function startApp() {
       deviceId: myDeviceId,
       accountId: accountId,
       name: userName,
+      username,
     };
   });
 
   // Действия для проверки и управления активным портом
+  let restarting = false;
+  appServer.register("app:stop-backend", async () => {
+    if (process.env.SNAPI_EMBEDDED_ANDROID === "1") {
+      throw new Error("Android управляет фоновой службой Snapi.");
+    }
+    if (restarting) throw new Error("Сервер уже меняет состояние.");
+    restarting = true;
+    setTimeout(() => process.exit(0), 250);
+    return { success: true };
+  });
+  appServer.register("app:restart-backend", async () => {
+    if (process.env.SNAPI_EMBEDDED_ANDROID === "1") {
+      throw new Error("Перезапуск встроенного сервера управляется Android.");
+    }
+    if (restarting) return { success: true };
+    restarting = true;
+
+    const restartScript = `
+      const { spawn } = require("node:child_process");
+      const [oldPid, ...args] = process.argv.slice(1);
+      const timer = setInterval(() => {
+        try {
+          process.kill(Number(oldPid), 0);
+          return;
+        } catch (error) {
+          if (error.code !== "ESRCH") process.exit(1);
+        }
+        clearInterval(timer);
+        const child = spawn(process.execPath, args, {
+          detached: true, windowsHide: true, stdio: "ignore",
+        });
+        child.once("error", () => process.exit(1));
+        child.unref();
+      }, 100);
+      setTimeout(() => process.exit(1), 10000).unref();
+    `;
+    try {
+      const launcher = spawn(process.execPath, [
+        "-e", restartScript, "--", String(process.pid), ...process.execArgv, ...process.argv.slice(1),
+      ], {
+        detached: true, windowsHide: true, stdio: "ignore",
+        env: { ...process.env, SNAPI_PORT: String(appServer.getActivePort()) },
+      });
+      await new Promise<void>((resolve, reject) => {
+        launcher.once("spawn", resolve);
+        launcher.once("error", reject);
+      });
+      launcher.unref();
+    } catch (error) {
+      restarting = false;
+      throw error;
+    }
+    setTimeout(() => process.exit(0), 250);
+    return { success: true };
+  });
+
   appServer.register("app:port:get", async () => {
     return {
       port: appServer.getActivePort(),

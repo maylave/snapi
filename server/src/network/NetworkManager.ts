@@ -46,13 +46,13 @@ export function startWebSocketServer(port: number) {
 	}
 }
 
-export function connectToPeer(ip: string, port: number): Promise<void> {
+export function connectToPeer(ip: string, port: number): Promise<WebSocket> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(`ws://${ip.includes(':') ? `[${ip}]` : ip}:${port}`, { handshakeTimeout: 5000 });
     outgoingPeers.add(ws);
     ws.once('open', () => {
       setupPeerEvents(ws, ip);
-      resolve();
+      resolve(ws);
     });
     ws.once('error', error => {
       logDiagnostic('peer.connect.failed', (error as NodeJS.ErrnoException).code ?? 'WebSocket error');

@@ -4,13 +4,23 @@ import { computed, nextTick, ref, watch } from "vue";
 import { useChatSettingsStore } from "@/stores/chatSettings";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
+import { useContentScrollLock } from "@/composables/useContentScrollLock";
+import vSteppedScroll from "@/utils/steppedScroll";
+import { useSettingsStore } from "@/stores/settings";
+import vScrolling from "@/utils/scrolling";
 import RoomHeader from "./RoomHeader.vue";
 import RoomHistory from "./RoomHistory.vue";
 
+const preferences = useSettingsStore();
 const nodes = useNodeStore();
 const messages = useMessagesStore();
 const scrollArea = ref<HTMLElement>();
 const readyChat = ref<string>();
+const loadingOlder = ref(false);
+const scrollLocked = useContentScrollLock(
+  () => (!nodes.activeChatId || readyChat.value === nodes.activeChatId) && !loadingOlder.value,
+  () => nodes.activeChatId,
+);
 const latest = computed(() => {
   for (let index = messages.messages.length - 1; index >= 0; index--) {
     const message = messages.messages[index];
@@ -58,13 +68,17 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
     <!-- Лента сообщений -->
     <div
       ref="scrollArea"
-      class="h-full w-full overflow-y-auto custom-scrollbar px-4 pt-24 pb-36"
+      v-scrolling
+      v-stepped-scroll="preferences.values.stepped_scroll === true && !scrollLocked"
+      class="h-full w-full custom-scrollbar px-4 pt-24 pb-36 [scrollbar-gutter:stable]"
+      :class="scrollLocked ? 'overflow-hidden' : 'overflow-y-auto'"
+      :aria-busy="scrollLocked"
     >
       <div
         class="w-full mx-auto transition-all duration-200"
         :class="headerWidthClass"
       >
-        <RoomHistory @ready="onHistoryReady" />
+        <RoomHistory @ready="onHistoryReady" @loading-older="loadingOlder = $event" />
       </div>
     </div>
   </div>

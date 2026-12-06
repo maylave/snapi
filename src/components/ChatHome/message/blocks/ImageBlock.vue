@@ -35,7 +35,15 @@ function resetRecovery(){
   automaticAttempt=false;
 }
 watch(()=>props.block.url,resetRecovery);
-onBeforeUnmount(()=>clearTimeout(retryTimer));
+const retryOnReconnect = api.onOpen(() => {
+  if (!failed.value || recovering.value) return;
+  automaticAttempt = false;
+  cacheVersion.value++;
+});
+onBeforeUnmount(() => {
+  retryOnReconnect();
+  clearTimeout(retryTimer);
+});
 function onImageLoad(){
   clearTimeout(retryTimer);
   recovering.value=false;
@@ -130,11 +138,13 @@ const openViewer = () => {
       :alt="block.alt || 'Изображение'"
       class="w-full h-auto object-cover max-h-[340px] block transition-transform duration-200 group-hover/img:scale-[1.02]"
       loading="lazy"
+      decoding="async"
     />
 
     <div v-if="failed || recovering" class="relative z-10 space-y-2 bg-(--menu-bg) p-3 text-sm">
       <p role="status">{{ recovering ? "Запрашиваем изображение…" : "Изображение недоступно" }}</p>
       <p v-if="failed && block.alt" class="break-all text-xs text-on-surface-variant">{{block.alt}}</p>
+      <p v-if="failed && block.fileId" class="text-xs text-(--menu-text-muted)">Для восстановления нужна копия на подключённом устройстве.</p>
       <button v-if="failed && block.fileId" type="button" class="text-accent underline" @click.stop="recover">Запросить ещё раз</button>
     </div>
     <!-- Наложение иконки зума при наведении -->

@@ -2,6 +2,7 @@
 <!-- src/components/ChatHome/chat/ChatHeader.vue -->
 
 <script setup lang="ts">
+import PeerIndicator from "../layout/PeerIndicator.vue";
 import { ref, computed, onBeforeUnmount } from "vue";
 import { ArrowLeft, Search, X } from "lucide-vue-next";
 
@@ -176,7 +177,7 @@ const iconClass = `
 
 <template>
   <header
-    class="w-full min-w-0 px-2 py-3 md:px-0 md:py-5"
+    class="chat-room-header w-full min-w-0 px-2 py-3 md:px-0 md:py-5"
   >
     <div
       class="flex w-full min-w-0 items-center gap-1.5 md:gap-3"
@@ -378,6 +379,7 @@ const iconClass = `
 
       </div>
 
+      <PeerIndicator class="relative shrink-0" />
     </div>
   </header>
 </template>

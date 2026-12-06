@@ -11,6 +11,7 @@ export type DeviceType = "pc" | "laptop" | "mobile" | "server";
 export interface DeviceInfo {
   deviceId: string;
   status: "trusted" | "pending" | "blocked";
+  access?: { mode: "none" | "all" | "chat"; chatId?: string; expiresAt?: number };
   deviceType?: DeviceType;
   hostname?: string;
   ip?: string;
@@ -34,7 +35,15 @@ export interface MessageContent {
 }
 
 /** Сообщение в том виде, в каком его отдаёт бек. Сверь поля со схемой таблицы messages */
+export interface LocalRetention {
+  enabled: boolean;
+  messages: boolean;
+  images: boolean;
+  files: boolean;
+}
+
 export interface ServerMessage {
+  transient?: boolean;
   id: string | number;
   chatId: string;
   senderId: string;
@@ -43,9 +52,11 @@ export interface ServerMessage {
 }
 
 export interface ApiActions {
+  "app:stop-backend": { req: void; res: { success: boolean } };
+  "app:restart-backend": { req: void; res: { success: boolean } };
   "app:me": {
     req: { name?: string } | void;
-    res: { deviceId: string; accountId: string; name: string };
+    res: { deviceId: string; accountId: string; name: string; username?: string };
   };
 
   "chat:load": { req: void; res: ChatNode[] };
@@ -91,15 +102,19 @@ export interface ApiActions {
   "device:approve": { req: { deviceId: string }; res: { success: boolean } };
   "device:block": { req: { deviceId: string }; res: { success: boolean } };
   "file:recover": {req:{fileId:string};res:{requested:number}};
-  "device:nearby": { req: void; res: {deviceId:string; hostname:string; ip:string; port:number}[] };
+  "device:relationship:set": { req: { deviceId: string; kind: "personal" | "contact"; reply?: boolean }; res: { chatId?: string } };
+  "device:nearby": { req: void; res: {deviceId:string; hostname:string; username?:string; ip:string; port:number}[] };
   "device:logs": { req: void; res: { at: string; event: string; detail: string }[] };
   "device:diagnostics": { req: void; res: {peerPort?:number; addresses:string[]} };
+  "device:access:set": { req: { deviceId: string; mode: "none" | "all" | "chat"; chatId?: string; minutes: number }; res: { success: boolean } };
+  "device:retention:get": { req: void; res: LocalRetention };
+  "device:retention:set": { req: Partial<LocalRetention>; res: LocalRetention };
   "device:list": { req: void; res: DeviceInfo[] };
   "device:discover": { req: void; res: { success: boolean } };
   "device:syncNow": { req: void; res: { success: boolean } };
   "device:connect": {
     req: { ip: string; port: number };
-    res: { success: boolean };
+    res: { success: boolean; device?: DeviceInfo };
   };
   "device:config:get": {
     req: void;
@@ -183,6 +198,7 @@ export interface ServerEvents {
   "message:deleted": { messageId: string; chatId: string };
   "message:read": { messageIds: string[] };
 
+  "device:invitation": { device: DeviceInfo; contact: boolean };
   "device:permission-request": { device: DeviceInfo };
   "device:online": { device: DeviceInfo };
   "device:discovered": { device: DeviceInfo };

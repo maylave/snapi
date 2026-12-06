@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import LayoutBackground from "@/components/ChatHome/layout/LayoutBackground.vue";
-import PeerIndicator from "@/components/ChatHome/layout/PeerIndicator.vue";
 import LayoutMain from "@/components/ChatHome/layout/LayoutMain.vue";
 import LayoutSidebar from "@/components/ChatHome/layout/LayoutSidebar.vue";
 import RightSidebar from "@/components/ChatHome/right-sidebar/RightSidebar.vue";
@@ -144,7 +143,6 @@ watch(()=>route.query.screen,(screen,previous)=>{
       <button type="button" :aria-pressed="modal.activeId==='settings' && settingsTab==='device'" @click="openPhoneSettings('device')"><Smartphone :size="22"/>Устройства</button>
       <div id="phone-view-menu"></div>
     </nav>
-    <PeerIndicator v-if="!appStore.isRightSidebarOpen && !modal.activeId" class="home-peer-indicator"/>
     <ContexMenu />
 
 
@@ -152,8 +150,6 @@ watch(()=>route.query.screen,(screen,previous)=>{
   </div>
 </template>
 <style scoped>
-.home-peer-indicator{position:absolute;z-index:34;left:50%;top:4px;transform:translateX(-50%)}
-@media(max-width:767px){.home-peer-indicator{top:auto;bottom:calc(92px + env(safe-area-inset-bottom));right:10px;left:auto;transform:none}.with-phone-nav .home-peer-indicator{bottom:calc(79px + env(safe-area-inset-bottom))}}
 @media(max-width:767px){
 .home{height:100dvh;padding-top:env(safe-area-inset-top)}
 .home{--phone-nav-height:calc(72px + env(safe-area-inset-bottom));}

@@ -1,11 +1,12 @@
 <!-- src/components/ChatHome/chat-room/RoomHistory.vue -->
 <script setup lang="ts">
-import { computed, nextTick, watch, ref } from "vue";
+import { computed, nextTick, reactive, watch, ref } from "vue";
 import { storeToRefs } from "pinia";
 import RoomMessage from "../message/RoomMessage.vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
 import { useContextMenuStore } from "@/stores/contexMenu";
+import { useModalStore } from "@/stores/appModal";
 import type { Message } from "@/types/message";
 import { getMessageMenuItems } from "@/config/contextMenu/messageContext";
 
@@ -14,27 +15,30 @@ const nodeStore = useNodeStore();
 const contextMenu = useContextMenuStore();
 
 const { messages } = storeToRefs(messagesStore);
-const emit = defineEmits<{ ready: [chatId: string] }>();
+const emit = defineEmits<{ ready: [chatId: string]; loadingOlder: [loading: boolean] }>();
 const isLoading = ref(true);
-const loadingOlder = ref(false);
+const loadingOlderChats = reactive(new Set<string>());
+const loadingOlder = computed(() => loadingOlderChats.has(nodeStore.activeChatId));
+watch(loadingOlder, loading => emit("loadingOlder", loading), { flush: "sync" });
 const olderError = ref(false);
 
 async function loadOlder() {
   const chatId = nodeStore.activeChatId;
   if (!chatId || loadingOlder.value) return;
-  loadingOlder.value = true;
+  loadingOlderChats.add(chatId);
   olderError.value = false;
   try {
     await messagesStore.loadOlder(chatId);
   } catch {
-    olderError.value = true;
+    if (nodeStore.activeChatId === chatId) olderError.value = true;
   } finally {
-    loadingOlder.value = false;
+    loadingOlderChats.delete(chatId);
   }
 }
 
 function handleContextMenu(event: MouseEvent, message: Message) {
   const handlers = {
+    onForward: (msg: Message) => useModalStore().open("forward-message", msg),
     onReply: (msg: Message) => {
       messagesStore.startReplyMessage(msg);
     },
@@ -61,8 +65,9 @@ watch(
   async (newChatId, _, onCleanup) => {
     let current = true;
     onCleanup(() => { current = false; });
+    olderError.value = false;
+    isLoading.value = !!newChatId;
     if (newChatId) {
-      isLoading.value = true;
       try {
         await messagesStore.loadMessages(newChatId);
       } finally {
@@ -198,7 +203,7 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
         <!-- Стеклянный разделитель даты («Сегодня», «Вчера», «24 октября») -->
         <div class="sticky top-2 z-10 flex justify-center my-1.5 pointer-events-none">
           <div
-            class="px-3.5 py-1 rounded-full text-[11px] font-medium tracking-wide text-white/75 bg-[#0d1522]/80 backdrop-blur-xl border border-white/10 shadow-[0_4px_12px_rgba(0,0,0,0.3)] select-none pointer-events-auto"
+            class="message-date px-3.5 py-1 rounded-full text-[11px] font-medium tracking-wide text-white/75 bg-[#0d1522]/80 backdrop-blur-xl border border-white/10 shadow-[0_4px_12px_rgba(0,0,0,0.3)] select-none pointer-events-auto"
           >
             {{ group.dateLabel }}
           </div>
@@ -223,3 +228,10 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
     </template>
   </div>
 </template>
+
+<style scoped>
+[data-scrolling] .message-date {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+</style>

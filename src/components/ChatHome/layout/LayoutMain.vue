@@ -30,7 +30,7 @@ function openChat(id:string){
 }
 </script>
 <template>
-  <main class="relative h-full min-h-0 w-full">
+  <main class="relative h-full min-h-0 w-full" :class="{ 'has-view-menu': modes.length }">
     <VisualModeMenu :modes="modes" :selected="visual?.id" @select="id => {switchMode(id); emit('modeSelected')}"/>
     <component v-if="visual" :is="views[visual.id]" @open-chat="openChat"/>
     <PackView v-else-if="chat && pack" :key="chat.id + ':' + pack.id" :chat="chat" :pack="pack" @close="dismissed=true"/>
@@ -38,3 +38,9 @@ function openChat(id:string){
     <ChatView v-else/>
   </main>
 </template>
+
+<style scoped>
+@media (min-width: 768px) {
+  .has-view-menu :deep(.chat-room-header) { padding-inline-end: 60px; }
+}
+</style>
