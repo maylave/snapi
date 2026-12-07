@@ -43,9 +43,11 @@ class AppServer extends WsServerManager {
 		fileName: string,
 		progress: number,
 		type: 'upload' | 'download',
-		status: 'started' | 'transferring' | 'completed' | 'error' = 'transferring'
+		status: 'started' | 'transferring' | 'completed' | 'error' = 'transferring',
+		reception?: { chatId?: string; deviceId?: string }
 	) {
 		this.notify('file:transfer', {
+			...reception,
 			fileId,
 			fileName,
 			progress,

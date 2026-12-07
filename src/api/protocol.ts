@@ -86,6 +86,7 @@ export interface ApiActions {
     req: { chatId: string; limit?: number; offset?: number };
     res: ServerMessage[];
   };
+  "message:typing": { req: { chatId: string; typing: boolean }; res: { success: boolean } };
   "message:send": {
     req: { chatId: string; content: MessageContent };
     res: ServerMessage;
@@ -173,6 +174,8 @@ export interface ServerEvents {
   "file:transfer": {
     fileId: string;
     fileName: string;
+    chatId?: string;
+    deviceId?: string;
     progress: number;
     type: "upload" | "download";
     status: "started" | "transferring" | "completed" | "error";
@@ -193,6 +196,8 @@ export interface ServerEvents {
   "chat:moved": { id: string; newParentId: string | null };
   "chat:deleted": { id: string };
 
+  "message:typing": { chatId: string; deviceId: string; typing: boolean };
+  "message:receiving": { chatId: string; messageId: string; deviceId: string; receiving: boolean };
   "message:new": { chatId: string; message: ServerMessage };
   "message:edited": { messageId: string; newContent: MessageContent };
   "message:deleted": { messageId: string; chatId: string };

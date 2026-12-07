@@ -142,6 +142,7 @@ export const buildContentFromPayload = async (payload: {
         };
       }
       if (att.file) return fileToContent(att.file, att.title);
+      if (att.savedMedia) return att.savedMedia;
       if (att.kind === "file" && att.title) {
         return {
           type: "file",
@@ -225,32 +226,18 @@ export const messageToChatInputPayload = (
           done: !!it.isChecked,
         })),
       });
-    } else if (block.type === "file") {
-      const fb = block as any;
+    } else if (block.type === "file" || block.type === "image" || block.type === "audio" || block.type === "video") {
+      const media = block as NonNullable<ChatAttachment["savedMedia"]>;
+      const title = media.type === "file" ? media.name :
+        media.type === "image" ? media.alt || "Изображение" :
+        media.type === "video" ? "Видео" : "Голосовое сообщение";
       attachments.push({
-        id: `att-edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        kind: "file",
-        title: fb.name || "Файл",
-        subtitle: fb.size || "",
-        previewUrl: fb.url,
-      });
-    } else if (block.type === "image") {
-      const ib = block as any;
-      attachments.push({
-        id: `att-edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        kind: "file",
-        title: ib.alt || "Изображение",
-        subtitle: "IMAGE",
-        previewUrl: ib.url,
-      });
-    } else if (block.type === "audio") {
-      const ab = block as any;
-      attachments.push({
-        id: `att-edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        kind: "voice",
-        title: "Голосовое сообщение",
-        subtitle: "АУДИО",
-        previewUrl: ab.url,
+        id: crypto.randomUUID(),
+        kind: media.type === "audio" ? "voice" : "file",
+        title,
+        subtitle: media.type === "file" ? media.size : undefined,
+        previewUrl: media.type === "image" ? media.url : undefined,
+        savedMedia: media,
       });
     }
   }

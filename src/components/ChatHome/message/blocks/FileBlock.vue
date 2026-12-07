@@ -3,6 +3,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount } from "vue";
+import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
 import { isTauri } from "@tauri-apps/api/core";
 
 import {
@@ -144,17 +145,7 @@ const downloadFile = async (): Promise<void> => {
   const fileId = props.block.fileId;
   const url = attachmentDownloadUrl(fileId ? fileUrl(fileId) : props.block.url);
 
-  if (isTauri() && /Android/i.test(navigator.userAgent)) {
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = props.block.name;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    state.value = "queued";
-    resetTimer = setTimeout(resetState, 3000);
-    return;
-  }
+  const useNativeDownload = isTauri() && /Android/i.test(navigator.userAgent);
 
   state.value = "downloading";
 
@@ -163,7 +154,11 @@ const downloadFile = async (): Promise<void> => {
 
   try {
 
-    const request = () => fetch(url, { signal: currentController.signal, cache: "no-store" });
+    const request = () => fetch(url, {
+      method: useNativeDownload && fileId ? "HEAD" : "GET",
+      signal: currentController.signal,
+      cache: "no-store",
+    });
     let response = await request();
     if (response.status === 404 && fileId) {
       downloadError.value = "Файла нет на этом устройстве";
@@ -177,6 +172,20 @@ const downloadFile = async (): Promise<void> => {
     if (!response.ok) {
       if (response.status === 404) downloadError.value = "Нет копии файла. Попросите отправить его заново";
       throw new Error(`HTTP ${response.status}`);
+    }
+
+    if (useNativeDownload) {
+      await response.body?.cancel();
+      if (currentController.signal.aborted) return;
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = props.block.name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      state.value = "queued";
+      resetTimer = setTimeout(resetState, 3000);
+      return;
     }
 
     // Размер файла
@@ -359,7 +368,13 @@ onBeforeUnmount(() => {
         {{ block.name }}
       </span>
 
+      <LoadingSkeleton
+        v-if="isDownloading && receivedBytes === 0"
+        label="Загружаем файл…"
+        variant="file"
+      />
       <span
+        v-else
         aria-live="polite"
         class="
           truncate text-[10px]

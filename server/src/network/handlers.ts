@@ -5,14 +5,8 @@ import { recordPeerTraffic } from "./NetworkManager.js";
 import { FileManager } from "./FileManager.js";
 import { MessageController } from "../controllers/MessageController.js";
 import { ChatController } from "../controllers/ChatController.js";
-import { getDeviceTransferConfig, requestDeviceHistory } from "../api/deviceHandlers.js";
-
-function isChatAllowedForSync(chatId?: string): boolean {
-  const cfg = getDeviceTransferConfig();
-  if (cfg.syncAllMessages) return true;
-  if (!chatId) return false;
-  return cfg.syncChatIds.includes(chatId);
-}
+import { isChatAllowedForSync, requestDeviceHistory } from "../api/deviceHandlers.js";
+import { appServer } from "../api/AppServer.js";
 
 export async function handleTextPacket(
   ws: any,
@@ -24,6 +18,24 @@ export async function handleTextPacket(
   const peerId = message.senderDeviceId;
   const scope = peerAccess(peerId);
   if (scope.mode === "none") return;
+
+  if (message.type === "MESSAGE_INCOMING") {
+    const { chatId, messageId } = message;
+    if (typeof chatId === "string" && chatId && typeof messageId === "string" && messageId &&
+        peerCanAccessChat(peerId, chatId) && isChatAllowedForSync(chatId)) {
+      appServer.notify("message:receiving", { chatId, messageId, deviceId: peerId, receiving: true });
+    }
+    return;
+  }
+
+  if (message.type === "MESSAGE_TYPING") {
+    const { chatId, typing } = message;
+    if (typeof chatId === "string" && chatId && typeof typing === "boolean" &&
+        peerCanAccessChat(peerId, chatId) && isChatAllowedForSync(chatId)) {
+      appServer.notify("message:typing", { chatId, deviceId: peerId, typing });
+    }
+    return;
+  }
 
   if (message.type === "SYNC_OFFER") {
     requestDeviceHistory(peerId);
@@ -93,7 +105,7 @@ export async function handleTextPacket(
 
   if (message.type === "FILE_INCOMING") {
     if (scope.mode !== "all" && (!message.meta?.fileId || !peerCanAccessChat(peerId, message.meta.chatId))) return;
-    const accepted = FileManager.expectFile(ws, message.meta || {});
+    const accepted = FileManager.expectFile(ws, { ...message.meta, deviceId: peerId });
     if (!accepted) {
       ws.send(
         JSON.stringify({
@@ -117,7 +129,16 @@ export async function handleTextPacket(
       );
       return;
     }
-    await messageController.handleIncomingPacket(message);
+    const messageId = data?.message?.id;
+    const reception = action === "NEW_MESSAGE" && !data?.history && typeof messageId === "string" && typeof chatId === "string"
+      ? { chatId, messageId, deviceId: peerId }
+      : undefined;
+    if (reception) appServer.notify("message:receiving", { ...reception, receiving: true });
+    try {
+      await messageController.handleIncomingPacket(message);
+    } finally {
+      if (reception) appServer.notify("message:receiving", { ...reception, receiving: false });
+    }
     return;
   }
 

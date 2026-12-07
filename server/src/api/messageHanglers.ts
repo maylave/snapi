@@ -9,6 +9,14 @@ export function registerMessageHandlers(messageController: MessageController) {
     return await messageController.loadMessagesChunk(chatId, limit, offset);
   });
 
+  appServer.register("message:typing", async (data) => {
+    if (!data || typeof data.chatId !== "string" || !data.chatId || typeof data.typing !== "boolean") {
+      throw new Error("Неверное состояние набора сообщения");
+    }
+    await messageController.setTyping(data.chatId, data.typing);
+    return { success: true };
+  });
+
   appServer.register("message:send", async (data) => {
     const { chatId, content } = data;
     // sendMessage делает content.createdAt = ..., поэтому нужен именно объект

@@ -53,9 +53,8 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
   }
 
   // Скачивание / превью: GET /files/<uuid>  (regex не пропускает ../)
-  const match = url.pathname.match(/^\/files\/([0-9a-f-]{36})$/);
-  if (req.method === "GET" && match) {
-    const id = match[1];
+  const id = url.pathname.match(/^\/files\/([0-9a-f-]{36})$/)?.[1];
+  if ((req.method === "GET" || req.method === "HEAD") && id) {
     try {
       const live = liveFiles.get(id);
       const meta = live ?? JSON.parse(
@@ -75,11 +74,15 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
         // Всё, кроме медиа, только скачивается — загруженный HTML не исполнится
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
       });
-      if (live) res.end(live.data);
+      if (req.method === "HEAD") res.end();
+      else if (live) res.end(live.data);
       else await pipeline(createReadStream(file), res);
     } catch {
       logDiagnostic("attachment.http.unavailable");
-      if (!res.headersSent && !res.destroyed) sendJson(res, 404, { error: "Файл не найден" });
+      if (!res.headersSent && !res.destroyed) {
+        res.setHeader("Cache-Control", "no-store");
+        sendJson(res, 404, { error: "Файл не найден" });
+      }
     }
     return true;
   }

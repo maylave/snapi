@@ -1,5 +1,6 @@
 <!-- src/components/modals/chat/imageModal.vue -->
 <script setup lang="ts">
+import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
 import { attachmentDownloadUrl } from "@/api/files";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import {
@@ -37,7 +38,7 @@ export interface ImageModalPayload {
 const modal = useModalStore();
 
 // Нормализация полезной нагрузки модалки
-const payload = computed(() => {
+const payload = computed<{ items: MediaGalleryItem[]; currentIndex: number }>(() => {
   const p = modal.payload as ImageModalPayload | string | null;
   if (!p) return { items: [] as MediaGalleryItem[], currentIndex: 0 };
   if (typeof p === "string") {
@@ -97,6 +98,9 @@ const currentItem = computed<MediaGalleryItem>(
 const isCurrentVideo = computed(() => {
   return currentItem.value.type === "video" || isVideoUrl(currentItem.value.url);
 });
+
+const mediaState = ref<"loading" | "ready" | "error">("loading");
+watch(() => currentItem.value.url, () => { mediaState.value = "loading"; });
 
 // --- Зум и панорамирование ---
 const scale = ref(1);
@@ -435,9 +439,20 @@ onBeforeUnmount(() => {
         'cursor-grabbing': isDragging,
       }"
     >
+      <LoadingSkeleton
+        v-if="mediaState === 'loading'"
+        label="Загружаем медиа…"
+        variant="image"
+        class="absolute w-[min(70vw,36rem)]"
+      />
+      <p v-else-if="mediaState === 'error'" role="status" class="absolute text-sm text-white">
+        Медиафайл недоступен
+      </p>
       <!-- Контейнер медиа с трансформацией -->
       <div
+        :key="currentItem.url"
         class="transition-transform duration-75 ease-out max-w-full max-h-full flex items-center justify-center"
+        :class="{ 'opacity-0 pointer-events-none': mediaState !== 'ready' }"
         :style="{
           transform: `translate3d(${position.x}px, ${position.y}px, 0) scale(${scale}) rotate(${rotation}deg)`,
         }"
@@ -446,6 +461,8 @@ onBeforeUnmount(() => {
         <video
           v-if="isCurrentVideo"
           :src="currentItem.url"
+          @loadeddata="mediaState = 'ready'"
+          @error="mediaState = 'error'"
           controls
           autoplay
           playsinline
@@ -456,6 +473,8 @@ onBeforeUnmount(() => {
         <img
           v-else
           :src="currentItem.url"
+          @load="mediaState = 'ready'"
+          @error="mediaState = 'error'"
           :alt="currentItem.title || currentItem.alt || 'Изображение'"
           class="max-w-[90vw] max-h-[76vh] object-contain rounded-xl shadow-2xl pointer-events-none transition-shadow"
           loading="eager"

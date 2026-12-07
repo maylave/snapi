@@ -11,6 +11,8 @@ import vScrolling from "@/utils/scrolling";
 import RoomHeader from "./RoomHeader.vue";
 import RoomHistory from "./RoomHistory.vue";
 
+defineProps<{ typingCount: number }>();
+
 const preferences = useSettingsStore();
 const nodes = useNodeStore();
 const messages = useMessagesStore();
@@ -36,14 +38,15 @@ function onHistoryReady(chatId: string) {
   scrollToLatest(chatId);
 }
 watch(() => nodes.activeChatId, () => { readyChat.value = undefined; }, { flush: "sync" });
-watch(() => latest.value?.id, async () => {
+async function followLatest(force = false) {
   const chatId = nodes.activeChatId;
   const area = scrollArea.value;
   if (!area || !chatId || readyChat.value !== chatId) return;
-  if (!latest.value?.isOwn && area.scrollHeight - area.scrollTop - area.clientHeight > 96) return;
+  if (!force && area.scrollHeight - area.scrollTop - area.clientHeight > 96) return;
   await nextTick();
   scrollToLatest(chatId);
-});
+}
+watch(() => latest.value?.id, () => followLatest(latest.value?.isOwn));
 
 const chatSettingsStore = useChatSettingsStore();
 
@@ -78,7 +81,12 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
         class="w-full mx-auto transition-all duration-200"
         :class="headerWidthClass"
       >
-        <RoomHistory @ready="onHistoryReady" @loading-older="loadingOlder = $event" />
+        <RoomHistory
+          :typing-count="typingCount"
+          @ready="onHistoryReady"
+          @loading-older="loadingOlder = $event"
+          @incoming-activity="followLatest()"
+        />
       </div>
     </div>
   </div>

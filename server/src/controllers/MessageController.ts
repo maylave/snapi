@@ -1,3 +1,4 @@
+import { isChatAllowedForSync } from "../api/deviceHandlers.js";
 import { retainedContent } from "../services/localRetention.js";
 import { peerAccess, peerCanAccessChat } from "../network/peerAccess.js";
 import fs from "fs";
@@ -38,6 +39,15 @@ export class MessageController {
   // 1. ЛОКАЛЬНЫЕ ДЕЙСТВИЯ (ЧАТЫ)
   // ==========================================
 
+  async setTyping(chatId: string, typing: boolean) {
+    if (!isChatAllowedForSync(chatId)) return;
+    for (const device of await this.userController.getAllTrustedDevices()) {
+      if (peerCanAccessChat(device.deviceId, chatId)) {
+        sendTextToDevice(device.deviceId, { type: "MESSAGE_TYPING", chatId, typing });
+      }
+    }
+  }
+
   // Теперь метод принимает сформированный объект content (с массивом блоков)
   async sendMessage(chatId: string, content: any) {
     // Гарантируем наличие метки времени в контенте
@@ -73,10 +83,19 @@ export class MessageController {
       newContent,
     );
 
-    await this.broadcastMessageEvent("EDIT_MESSAGE", {
-      message: updatedMessage,
-    });
+    if (!updatedMessage) throw new Error("Сообщение не найдено");
     appServer.notify("message:edited", { messageId, newContent });
+    try {
+      for (const device of await this.userController.getAllTrustedDevices()) {
+        const socket = activeDeviceSockets.get(device.deviceId);
+        if (socket && peerAccess(device.deviceId).mode === "all" && peerCanAccessChat(device.deviceId, updatedMessage.chatId)) {
+          FileManager.sendMessageFiles(socket, newContent, updatedMessage.chatId);
+        }
+      }
+      await this.broadcastMessageEvent("EDIT_MESSAGE", { message: updatedMessage });
+    } catch (error) {
+      console.warn("[Sync] Message edit saved locally; peer delivery failed:", error);
+    }
 
     return updatedMessage;
   }
@@ -196,6 +215,13 @@ export class MessageController {
     for (const device of trustedDevices) {
       if (action === "NEW_MESSAGE" ? !peerCanAccessChat(device.deviceId, data.message?.chatId) : peerAccess(device.deviceId).mode !== "all") continue;
       try {
+        if (action === "NEW_MESSAGE") {
+          sendTextToDevice(device.deviceId, {
+            type: "MESSAGE_INCOMING",
+            chatId: data.message.chatId,
+            messageId: data.message.id,
+          });
+        }
         sendTextToDevice(device.deviceId, packet);
       } catch (error) {
         console.warn("[Sync] Peer delivery failed:", error);

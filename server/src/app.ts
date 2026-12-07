@@ -180,7 +180,7 @@ export async function startApp() {
         return;
       }
       if (!remoteTrust.has(ws) || !(await userController.isDeviceTrusted(peerId))) return;
-      recordPeerTraffic(ws);
+      if (msg.type !== "MESSAGE_TYPING") recordPeerTraffic(ws);
       await handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController);
     } catch (error) {
       console.warn("[P2P] Не удалось обработать пакет:", error);

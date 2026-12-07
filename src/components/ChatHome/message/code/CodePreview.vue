@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { codeToHtml } from 'shiki'
 import { ref, watch } from 'vue'
+import LoadingSkeleton from '@/components/ui/LoadingSkeleton.vue'
 
 const props = withDefaults(
   defineProps<{
@@ -17,8 +18,12 @@ const props = withDefaults(
 )
 
 const highlightedHtml = ref('')
+const loading = ref(true)
 
-const renderHighlight = async () => {
+watch(() => [props.code, props.language, props.theme], async (_, __, onCleanup) => {
+  let current = true
+  onCleanup(() => { current = false })
+  loading.value = true
   const codeString = Array.isArray(props.code) ? props.code.join('\n') : props.code
 
   try {
@@ -32,20 +37,20 @@ const renderHighlight = async () => {
     // Нам нужно извлечь только содержимое <code>, так как у нас свой <pre>
     const match = result.match(/<code[^>]*>([\s\S]*)<\/code>/)
     // match?.[1] гарантированно string | undefined -> подстраховываемся через ?? result
-    highlightedHtml.value = match?.[1] ?? result
+    if (current) highlightedHtml.value = match?.[1] ?? result
   } catch (e) {
     console.error('Shiki highlight error:', e)
-    highlightedHtml.value = String(codeString).replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    if (current) highlightedHtml.value = codeString.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  } finally {
+    if (current) loading.value = false
   }
-}
-
-// Перерисовываем при изменении кода, языка или темы
-watch(() => [props.code, props.language, props.theme], renderHighlight, { immediate: true })
+}, { immediate: true })
 </script>
 
 <template>
   <!-- Ваш исходный контейнер с кастомным скроллом -->
-  <pre
+  <LoadingSkeleton v-if="loading" label="Подготавливаем подсветку кода" variant="code" />
+  <pre v-else
     class="text-xs font-mono whitespace-pre-wrap break-all leading-relaxed opacity-80 overflow-y-auto custom-scrollbar bg-transparent p-0 m-0"
     v-html="highlightedHtml"
     :class="size ? 'max-h-full overflow-y-auto' : 'max-h-50 overflow-y-auto'"

@@ -15,11 +15,21 @@ export interface FileMeta {
   fileSize?: number;
   fileId?: string;
   chatId?: string;
+  deviceId?: string;
   mime?: string;
 }
 
 const incomingFiles = new WeakMap<WebSocket, FileMeta>();
 const watchedSockets = new WeakSet<WebSocket>();
+
+function reportReception(meta: FileMeta, status: "started" | "completed" | "error") {
+  if (meta.fileId) {
+    appServer.notifyFileTransfer(meta.fileId, meta.fileName, status === "completed" ? 100 : 0, "download", status, {
+      ...(meta.chatId ? { chatId: meta.chatId } : {}),
+      ...(meta.deviceId ? { deviceId: meta.deviceId } : {}),
+    });
+  }
+}
 
 export function isFileSizeAllowed(fileSizeBytes: number): {
   allowed: boolean;
@@ -51,17 +61,17 @@ export class FileManager {
     }
 
     const previous = incomingFiles.get(ws);
-    if (previous?.fileId) appServer.notifyFileTransfer(previous.fileId, previous.fileName, 0, "download", "error");
+    if (previous) reportReception(previous, "error");
     incomingFiles.set(ws, meta);
     if (!watchedSockets.has(ws)) {
       watchedSockets.add(ws);
       ws.once("close", () => {
         const pending = incomingFiles.get(ws);
         incomingFiles.delete(ws);
-        if (pending?.fileId) appServer.notifyFileTransfer(pending.fileId, pending.fileName, 0, "download", "error");
+        if (pending) reportReception(pending, "error");
       });
     }
-    if (meta.fileId) appServer.notifyFileTransfer(meta.fileId, meta.fileName, 0, "download", "started");
+    reportReception(meta, "started");
     console.log(`[FileManager] Ожидаем прием файла: ${meta.fileName}`);
     return true;
   }
@@ -78,16 +88,12 @@ export class FileManager {
     const check = isFileSizeAllowed(data.byteLength);
     incomingFiles.delete(ws);
 
-    const report = (saved: boolean) => {
-      if (meta.fileId) appServer.notifyFileTransfer(meta.fileId, meta.fileName, saved ? 100 : 0, "download", saved ? "completed" : "error");
-    };
-
     if (!allowed(meta)) {
-      report(false);
+      reportReception(meta, "error");
       return null;
     }
     if (!check.allowed) {
-      report(false);
+      reportReception(meta, "error");
       console.warn(
         `[FileManager] Бинарник ${meta.fileName} (${data.byteLength} Б) отклонён: лимит ${check.maxBytes} Б`,
       );
@@ -100,16 +106,21 @@ export class FileManager {
       (mime === "application/octet-stream" && /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(meta.fileName));
     if (!keepAttachment(image)) {
       const saved = !!meta.fileId && rememberLiveFile(meta.fileId, data, meta.fileName, mime);
-      report(saved);
+      reportReception(meta, saved ? "completed" : "error");
       return saved ? meta : null;
     }
     if (meta.fileId) {
-      fs.mkdirSync(FILES_DIR, {recursive:true});
-      fs.writeFileSync(path.join(FILES_DIR, meta.fileId), data);
-      fs.writeFileSync(path.join(FILES_DIR, meta.fileId + ".json"), JSON.stringify({name:meta.fileName,mime,size:data.byteLength}));
-      logDiagnostic("attachment.saved", String(data.byteLength));
-      report(true);
-      return meta;
+      try {
+        fs.mkdirSync(FILES_DIR, {recursive:true});
+        fs.writeFileSync(path.join(FILES_DIR, meta.fileId), data);
+        fs.writeFileSync(path.join(FILES_DIR, meta.fileId + ".json"), JSON.stringify({name:meta.fileName,mime,size:data.byteLength}));
+        logDiagnostic("attachment.saved", String(data.byteLength));
+        reportReception(meta, "completed");
+        return meta;
+      } catch (error) {
+        reportReception(meta, "error");
+        throw error;
+      }
     }
     const fullPath = path.resolve(process.cwd(), "uploads", meta.filePath);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });

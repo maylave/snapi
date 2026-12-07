@@ -113,7 +113,7 @@ export function broadcastText(payload: any) {
 export function sendTextToDevice(targetDeviceId: string, payload: any) {
 	const ws = activeDeviceSockets.get(targetDeviceId)
 	if (ws && ws.readyState === 1) {
-    if (payload?.type !== "PEER_TRUST") recordPeerTraffic(ws)
+    if (payload?.type !== "PEER_TRUST" && payload?.type !== "MESSAGE_TYPING") recordPeerTraffic(ws)
     ws.send(JSON.stringify(payload))
   }
 }

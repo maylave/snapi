@@ -1,21 +1,33 @@
 <!-- src/components/ChatHome/layout/ChatView.vue -->
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { ref, computed, watch } from "vue";
 import HistoryBar from "../historyBar/HistoryBar.vue";
 import ChatRoom from "../chat-room/ChatRoom.vue";
 import ChatInput from "../chat-input/ChatInput.vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
+import { useChatTyping } from "@/composables/useChatTyping";
 import { useChatSettingsStore } from "@/stores/chatSettings";
 import type { ChatAttachment } from "@/config/chatInput";
 
 const text = ref("");
-const sending = ref(false);
-const failed = ref<{text:string;attachments:ChatAttachment[]}>();
+type Submission = {
+  text: string;
+  attachments: ChatAttachment[];
+  chatId: string;
+  messageId?: string;
+};
+const submission = ref<Submission>();
+const failed = ref<Submission>();
+const sending = computed(() => !!submission.value);
 
 const messagesStore = useMessagesStore();
 const nodeStore = useNodeStore();
 const chatSettingsStore = useChatSettingsStore();
+const { peers, onTyping, stopTyping } = useChatTyping(() => nodeStore.activeChatId);
+watch(() => messagesStore.editingMessage, message => {
+  if (message) stopTyping();
+});
 
 const chatInput = ref<InstanceType<typeof ChatInput>>();
 const dragDepth = ref(0);
@@ -53,42 +65,32 @@ function attachDroppedFiles(event: DragEvent) {
 
 const inputWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
 
-const handleSend = async (payload?: {
-  text: string;
-  attachments?: ChatAttachment[];
-}) => {
-  const contentText = payload?.text ?? text.value;
-  const attachments = payload?.attachments ?? [];
-
-  if (!contentText.trim() && attachments.length === 0) return;
-
-  if (sending.value) return;
-  const activeId = nodeStore.activeChatId;
-  sending.value = true;
+async function submit(draft: Submission) {
+  if (sending.value || (!draft.text.trim() && !draft.attachments.length)) return;
+  stopTyping();
+  submission.value = draft;
   failed.value = undefined;
   try {
-
-  if (messagesStore.editingMessage) {
-    await messagesStore.saveEditedMessage(messagesStore.editingMessage.id, {
-      text: contentText,
-      attachments,
-    });
-  } else {
-    await messagesStore.sendFromChatInput(
-      {
-        text: contentText,
-        attachments,
-      },
-      activeId,
-    );
-  }
-
+    if (draft.messageId) {
+      await messagesStore.saveEditedMessage(draft.messageId, draft, draft.chatId);
+    } else {
+      await messagesStore.sendFromChatInput(draft, draft.chatId);
+    }
   } catch {
-    failed.value = {text:contentText,attachments};
+    failed.value = draft;
   } finally {
-    sending.value = false;
+    submission.value = undefined;
   }
-};
+}
+
+function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
+  const editing = messagesStore.editingMessage;
+  void submit({
+    ...payload,
+    chatId: editing?.chatId ?? nodeStore.activeChatId,
+    messageId: editing?.id,
+  });
+}
 </script>
 
 <template>
@@ -96,7 +98,7 @@ const handleSend = async (payload?: {
     @dragenter="enterFileDrop" @dragleave="leaveFileDrop"
     @dragover="allowFileDrop" @drop.capture="attachDroppedFiles">
     <div class="relative isolate h-full w-full">
-      <ChatRoom v-if="nodeStore.activeChatId" />
+      <ChatRoom v-if="nodeStore.activeChatId" :typing-count="peers.size" />
       <div v-else class="grid h-full place-content-center px-6 text-center text-on-surface">
         <h1 class="text-2xl font-semibold">Новый чат</h1>
         <p class="mt-2 text-sm opacity-75">Напишите первое сообщение, чтобы начать переписку.</p>
@@ -112,8 +114,11 @@ const handleSend = async (payload?: {
         class="w-full pointer-events-auto transition-all duration-200"
         :class="inputWidthClass"
       >
-        <p v-if="failed" role="alert" class="mb-2 rounded-lg bg-(--menu-bg) p-2 text-on-surface">Не удалось отправить сообщение. <button class="underline" @click="handleSend(failed)">Повторить</button></p>
-        <ChatInput ref="chatInput" :inert="sending" @send="handleSend" v-model="text" />
+        <p v-if="failed" role="alert" class="mb-2 rounded-lg bg-(--menu-bg) p-2 text-on-surface">
+          {{ failed.messageId ? "Не удалось сохранить изменения." : "Не удалось отправить сообщение." }}
+          <button type="button" class="underline" @click="submit(failed)">Повторить</button>
+        </p>
+        <ChatInput ref="chatInput" :inert="sending" @send="handleSend" @typing="onTyping" v-model="text" />
       </div>
     </div>
     <div v-if="dragDepth > 0 && !sending" role="status"

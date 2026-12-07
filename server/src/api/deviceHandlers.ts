@@ -26,6 +26,13 @@ let currentTransferConfig: DeviceTransferConfig = {
   maxFileSizeMb: 100,
 };
 
+export function isChatAllowedForSync(chatId?: string): boolean {
+  const cfg = getDeviceTransferConfig();
+  if (cfg.syncAllMessages) return true;
+  if (!chatId) return false;
+  return cfg.syncChatIds.includes(chatId);
+}
+
 export function getDeviceTransferConfig(): DeviceTransferConfig {
   return currentTransferConfig;
 }

@@ -11,6 +11,7 @@ import {
   Palette,
   ListTodo,
 } from "lucide-vue-next";
+import type { AudioContent, FileContent, ImageContent, VideoContent } from "@/types/message";
 import type { Component } from "vue";
 import { pluginRegistry } from "@/services/plugins/ComponentRegistry";
 
@@ -43,6 +44,7 @@ export interface ChatAttachment {
   size?: number;
   mimeType?: string;
   previewUrl?: string;
+  savedMedia?: AudioContent | FileContent | ImageContent | VideoContent;
   code?: { language: string; content: string };
   color?: string; // Например, "#8b5cf6"
   todoList?: TodoItem[];

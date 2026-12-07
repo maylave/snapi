@@ -34,6 +34,7 @@ import VoicePanel from "./panels/VoicePanel.vue";
 const props = defineProps<{ placeholder?: string }>(); // modelValue убран
 const emit = defineEmits<{
   send: [payload: { text: string; attachments: ChatAttachment[] }];
+  typing: [hasText: boolean];
 }>();
 
 const modal = useModalStore();
@@ -98,6 +99,12 @@ const {
   onSend: (payload) => emit("send", payload),
   onUploadFiles: addFiles,
 });
+
+function onDraftInput(event: Event) {
+  onInput(event);
+  const target = event.target as HTMLTextAreaElement;
+  emit("typing", !messagesStore.editingMessage && !!target.value.trim());
+}
 
 function addFiles(files: File[]) {
   for (const file of files) {
@@ -546,7 +553,8 @@ const onPanelConfirm = (payload: any) => {
           <textarea
             ref="textareaRef"
             :value="inputStore.text"
-            @input="onInput"
+            @input="onDraftInput"
+            @blur="emit('typing', false)"
             @paste="onPaste"
             @keydown="handleKeydown"
             @click="updateSuggestions"

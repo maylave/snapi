@@ -1,6 +1,6 @@
 <!-- src/components/ChatHome/message/RoomMessage.vue -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed} from "vue";
 import type { Message, BlockHighlight } from "@/types/message";
 import { useSettingsStore } from "@/stores/settings";
 import { useChatSettingsStore } from "@/stores/chatSettings";

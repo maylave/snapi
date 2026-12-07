@@ -2,6 +2,8 @@
 <script setup lang="ts">
 import { computed, nextTick, reactive, watch, ref } from "vue";
 import { storeToRefs } from "pinia";
+import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
+import { useSettingsStore } from "@/stores/settings";
 import RoomMessage from "../message/RoomMessage.vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
@@ -10,16 +12,27 @@ import { useModalStore } from "@/stores/appModal";
 import type { Message } from "@/types/message";
 import { getMessageMenuItems } from "@/config/contextMenu/messageContext";
 
+const props = defineProps<{ typingCount: number }>();
+const appearance = useSettingsStore();
 const messagesStore = useMessagesStore();
 const nodeStore = useNodeStore();
 const contextMenu = useContextMenuStore();
 
 const { messages } = storeToRefs(messagesStore);
-const emit = defineEmits<{ ready: [chatId: string]; loadingOlder: [loading: boolean] }>();
+const emit = defineEmits<{ ready: [chatId: string]; loadingOlder: [loading: boolean]; incomingActivity: [] }>();
 const isLoading = ref(true);
 const loadingOlderChats = reactive(new Set<string>());
 const loadingOlder = computed(() => loadingOlderChats.has(nodeStore.activeChatId));
 watch(loadingOlder, loading => emit("loadingOlder", loading), { flush: "sync" });
+const incoming = computed(() =>
+  [...messagesStore.incoming.entries()].filter(([, item]) => item.chatId === nodeStore.activeChatId),
+);
+const activityCount = computed(() => incoming.value.length + Number(props.typingCount > 0));
+const incomingAlignment = computed(() => appearance.getSide(false) === "right" ? "self-end" : "self-start");
+watch(activityCount, (count, previous) => {
+  if (count > previous) emit("incomingActivity");
+});
+
 const olderError = ref(false);
 
 async function loadOlder() {
@@ -178,7 +191,7 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
   >
     <!-- Скелетная анимация загрузки -->
     <template v-if="isLoading">
-      <div class="flex flex-col gap-4 w-full animate-pulse mb-2">
+      <div role="status" aria-label="Загружаем историю" class="flex flex-col gap-4 w-full motion-safe:animate-pulse mb-2">
         <div
           class="self-start w-2/3 max-w-sm rounded-2xl rounded-bl-sm bg-white/10 h-16"
         ></div>
@@ -220,10 +233,35 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
 
       <!-- Пустое состояние, если в диалоге пока нет сообщений -->
       <div
-        v-if="currentMessages.length === 0"
+        v-if="currentMessages.length === 0 && !activityCount"
         class="flex flex-col items-center justify-center my-auto py-16 text-center text-white/35 text-xs select-none"
       >
         Начните общение — отправьте первое сообщение
+      </div>
+      <div
+        v-for="[key, item] in incoming"
+        :key="key"
+        class="w-52 max-w-(--msg-max-width) rounded-(--msg-radius-base) bg-(--msg-bg-other) px-3 py-2 text-(--msg-text-other)"
+        :class="incomingAlignment"
+      >
+        <LoadingSkeleton
+          :variant="item.fileName === undefined ? 'message' : 'file'"
+          :label="item.fileName === undefined ? 'Получаем сообщение…' : 'Получаем файл: ' + item.fileName"
+        />
+        <p aria-hidden="true" class="mt-1 truncate text-xs opacity-80">
+          {{ item.fileName === undefined ? "Получаем сообщение…" : "Получаем файл: " + item.fileName }}
+        </p>
+      </div>
+      <div
+        v-if="typingCount"
+        role="status"
+        class="flex items-center gap-2 rounded-(--msg-radius-base) bg-(--msg-bg-other) px-3 py-2 text-xs text-(--msg-text-other)"
+        :class="incomingAlignment"
+      >
+        <span aria-hidden="true" class="flex gap-0.5 motion-safe:animate-pulse">
+          <span v-for="dot in 3" :key="dot" class="size-1 rounded-full bg-current"></span>
+        </span>
+        {{ typingCount === 1 ? "Собеседник печатает…" : "Собеседники печатают…" }}
       </div>
     </template>
   </div>

@@ -22,6 +22,11 @@ import { useColorMemoryStore } from '@/stores/colorMemory'
 
 const PAGE_SIZE = 30
 
+type IncomingItem = {
+	chatId: string
+	fileName?: string
+}
+
 export const useMessagesStore = defineStore('messages', () => {
 	const cached = readHistoryCache<Omit<Message, 'timestamp'> & { timestamp: string }>('messages')
 	const cachedIds = new Set(cached.map(message => message.id))
@@ -31,6 +36,21 @@ export const useMessagesStore = defineStore('messages', () => {
 	watch(messages, value => writeHistoryCache('messages', value.filter(message => !message.transient).slice(-300)), { deep: true })
 	const myDeviceId = ref<string | null>(null)
 	const hasMore = ref<Record<string, boolean>>({})
+
+	const incoming = ref(new Map<string, IncomingItem>())
+	const incomingTimers = new Map<string, ReturnType<typeof setTimeout>>()
+
+	function setIncoming(key: string, item?: IncomingItem) {
+		clearTimeout(incomingTimers.get(key))
+		incomingTimers.delete(key)
+		if (item) {
+			incoming.value.set(key, item)
+			const timeout = item.fileName !== undefined ? 300_000 : 60_000
+			incomingTimers.set(key, setTimeout(() => setIncoming(key), timeout))
+		} else {
+			incoming.value.delete(key)
+		}
+	}
 
 	const sending = ref(0)
 	const isSending = computed(() => sending.value > 0)
@@ -201,8 +221,10 @@ export const useMessagesStore = defineStore('messages', () => {
 		}
 	}
 
-	const send = (blocks: AnyMessageContent[], chatId: string) =>
-		api.request('message:send', { chatId, content: { blocks } })
+	const send = async (blocks: AnyMessageContent[], chatId: string) => {
+		const saved = await api.request('message:send', { chatId, content: { blocks } })
+		upsert([{ ...toMessage(saved), isOwn: true, sender: undefined }])
+	}
 
 	const sendFromEditor = (blocks: EditorBlock[], chatId?: string) =>
 		withSending(async () => {
@@ -295,13 +317,17 @@ export const useMessagesStore = defineStore('messages', () => {
 		const blocks = await buildContentFromPayload(payload)
 		if (!blocks.length) return
 
-		// Оптимистичное обновление в UI
 		const old = messages.value.find(m => m.id === messageId)
-		if (old) {
-			old.content = withUrls(blocks as any)
-			;(old as any).isEdited = true
+		await api.request('message:edit', {
+			messageId,
+			newContent: { blocks, createdAt: old?.timestamp.getTime() ?? Date.now() }
+		})
+		const saved = messages.value.find(m => m.id === messageId)
+		if (saved) {
+			saved.content = withUrls(blocks)
+			;(saved as any).isEdited = true
 		}
-		editingMessage.value = null
+		if (editingMessage.value?.id === messageId) editingMessage.value = null
 
 		if (payload.text.trim()) {
 			try {
@@ -322,17 +348,6 @@ export const useMessagesStore = defineStore('messages', () => {
 			}
 		} catch {}
 
-		try {
-			await api.request('message:edit', {
-				messageId,
-				newContent: {
-					blocks,
-					createdAt: old?.timestamp ? old.timestamp.getTime() : Date.now()
-				}
-			})
-		} catch (e) {
-			console.error('[messages] Ошибка при сохранении сообщения:', e)
-		}
 	}
 
 	const deleteMessage = async (messageId: string, chatId?: string) => {
@@ -364,6 +379,24 @@ export const useMessagesStore = defineStore('messages', () => {
 
 		loadedChats.add('hello')
 
+		api.on('file:transfer', ({ chatId, deviceId, fileId, fileName, type, status }) => {
+			if (type !== 'download' || !chatId) return
+			const key = JSON.stringify(['file', chatId, deviceId, fileId])
+			const active = status === 'started' || status === 'transferring'
+			setIncoming(key, active ? { chatId, fileName } : undefined)
+		})
+
+		api.on('message:receiving', ({ chatId, deviceId, messageId, receiving }) => {
+			const key = JSON.stringify(['message', chatId, deviceId, messageId])
+			setIncoming(key, receiving ? { chatId } : undefined)
+		})
+
+		watch(api.status, status => {
+			if (status !== 'open') {
+				for (const key of incomingTimers.keys()) setIncoming(key)
+			}
+		})
+
 		api.on('message:new', async ({ message }) => {
 			await ensureMe().catch(() => {})
 			upsert([toMessage(message)])
@@ -389,6 +422,7 @@ export const useMessagesStore = defineStore('messages', () => {
 
 	return {
 		messages,
+		incoming,
 		myDeviceId,
 		hasMore,
 		isSending,
