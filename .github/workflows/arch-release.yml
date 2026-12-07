@@ -1,0 +1,52 @@
+name: Arch Linux release package
+
+on:
+  push:
+    branches: [v3]
+    paths: [.github/workflows/arch-release.yml]
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: 0.20.5
+    steps:
+      - name: Package the verified Linux release for pacman
+        run: |
+          set -euo pipefail
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "Snapi-$VERSION-Linux-amd64.deb"
+          mkdir root
+          dpkg-deb -x "Snapi-$VERSION-Linux-amd64.deb" root
+          installed_size=$(du -sb root | cut -f1)
+          cat > root/.PKGINFO <<EOF
+          pkgname = snapi
+          pkgver = $VERSION-1
+          pkgdesc = Snapi local-first messenger
+          arch = x86_64
+          size = $installed_size
+          url = https://github.com/$GITHUB_REPOSITORY
+          depend = glibc
+          depend = gcc-libs
+          depend = gtk3
+          depend = webkit2gtk-4.1
+          depend = librsvg
+          EOF
+          tar --format=gnu --owner=0 --group=0 -C root -cf - .PKGINFO usr |
+            zstd -q -T0 -o "snapi-$VERSION-1-x86_64.pkg.tar.zst"
+      - name: Verify installation on Arch
+        run: |
+          docker run --rm -v "$PWD:/packages:ro" archlinux:latest bash -euc '
+            pacman -Syu --noconfirm
+            pacman -U --noconfirm /packages/snapi-*-x86_64.pkg.tar.zst
+            pacman -Q snapi
+            test -x /usr/bin/snapi-app
+            ldd /usr/bin/snapi-app | tee /tmp/snapi-libraries
+            ! grep -F "not found" /tmp/snapi-libraries
+          '
+      - name: Upload Arch package
+        run: gh release upload "v$VERSION" "snapi-$VERSION-1-x86_64.pkg.tar.zst" --repo "$GITHUB_REPOSITORY" --clobber
