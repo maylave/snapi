@@ -1,0 +1,25 @@
+name: Publish Snapi Windows and Android assets
+on:
+  push:
+    branches: [codex/release-assets-v0.20.5]
+    paths: [payload/SHA256SUMS]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and publish release assets
+        working-directory: payload
+        run: |
+          set -euo pipefail
+          cat android-part-* > Snapi-0.20.5-Android-ARM64.apk
+          cat windows-part-* > Snapi-0.20.5-Windows-x64-Setup.exe
+          sha256sum --check SHA256SUMS
+          gh release upload v0.20.5 Snapi-0.20.5-Windows-x64-Setup.exe Snapi-0.20.5-Android-ARM64.apk --repo "$GITHUB_REPOSITORY"
+      - name: Remove temporary transfer branch
+        run: gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/codex/release-assets-v0.20.5"
