@@ -1,7 +1,7 @@
 {
 	"name": "snapi-app",
 	"private": true,
-	"version": "0.20.6",
+	"version": "0.20.7",
 	"type": "module",
 	"scripts": {
 		"dev": "node scripts/dev-ui-and-plugins.mjs",
@@ -24,6 +24,7 @@
 		"build:msi": "npm run build:server && tauri build --bundles msi"
 	},
 	"dependencies": {
+		"@choochmeque/tauri-plugin-biometry-api": "0.3.0-rc.3",
 		"@ckpack/vue-color": "^1.6.0",
 		"@dev.icons/vue": "^1.1.0",
 		"@tailwindcss/vite": "^4.3.2",

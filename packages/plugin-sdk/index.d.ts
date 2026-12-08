@@ -6,6 +6,9 @@ export interface SnapiUI {
     set(key:string,value:Json):Promise<void>;
     subscribe(key:string,listener:(value:Json | undefined)=>void):()=>void;
   };
+  notifications: {
+    send(channel: string, payload: { title: string; body: string; variant?: "info" | "success" | "warning" | "error" }): Promise<boolean>;
+  };
   input(label:string,placeholder?:string):HTMLInputElement;
   button(label:string,onClick?:()=>void):HTMLButtonElement;
   card(title:string,...children:Node[]):HTMLElement;

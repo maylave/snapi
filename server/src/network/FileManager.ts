@@ -1,4 +1,5 @@
 // FileManager.ts
+import { notificationService } from "../services/NotificationService.js";
 import { appServer } from "../api/AppServer.js";
 import { logDiagnostic } from "../services/diagnostics.js";
 import * as fs from "fs";
@@ -17,6 +18,7 @@ export interface FileMeta {
   chatId?: string;
   deviceId?: string;
   mime?: string;
+  quiet?: boolean;
 }
 
 const incomingFiles = new WeakMap<WebSocket, FileMeta>();
@@ -28,6 +30,15 @@ function reportReception(meta: FileMeta, status: "started" | "completed" | "erro
       ...(meta.chatId ? { chatId: meta.chatId } : {}),
       ...(meta.deviceId ? { deviceId: meta.deviceId } : {}),
     });
+    if (meta.chatId && !meta.quiet) {
+      void notificationService.send({
+        id: "file:" + meta.fileId,
+        title: status === "started" ? "Получаем файл" : status === "completed" ? "Файл получен" : "Не удалось получить файл",
+        body: meta.fileName.slice(0, 150),
+        type: "file",
+        state: status === "started" ? "receiving" : status,
+      }).catch(() => {});
+    }
   }
 }
 
@@ -130,7 +141,7 @@ export class FileManager {
     return meta;
   }
 
-  static sendMessageFiles(ws:WebSocket, content:unknown, chatId?: string) {
+  static sendMessageFiles(ws:WebSocket, content:unknown, chatId?: string, quiet = false) {
     while (typeof content === "string") {
       try { content = JSON.parse(content); }
       catch { return; }
@@ -150,7 +161,7 @@ export class FileManager {
         const {name,mime} = JSON.parse(fs.readFileSync(file + ".json","utf8"));
         const data = fs.readFileSync(file);
         recordPeerTraffic(ws);
-        ws.send(JSON.stringify({type:"FILE_INCOMING",meta:{fileId,chatId,fileName:name,mime,fileSize:size}}));
+        ws.send(JSON.stringify({type:"FILE_INCOMING",meta:{fileId,chatId,fileName:name,mime,fileSize:size,quiet}}));
         appServer.notifyFileTransfer(fileId, name, 0, "upload", "started");
         ws.send(data, (error?: Error) => {
           appServer.notifyFileTransfer(fileId, name, error ? 0 : 100, "upload", error ? "error" : "completed");

@@ -28,7 +28,7 @@ addEventListener("message", event => {
   if (message?.type === "snapi-storage-change") {
     for (const callback of subscribers.get(message.key) ?? []) callback(message.value);
   }
-  if (message?.type !== "snapi-storage-result") return;
+  if (!["snapi-storage-result", "snapi-notification-result"].includes(message?.type)) return;
   const request = pending.get(message.id);
   if (!request) return;
   pending.delete(message.id);
@@ -36,19 +36,22 @@ addEventListener("message", event => {
   if (message.error) request.reject(new Error(message.error));
   else request.resolve(message.value);
 });
-function storageRequest(action, key, value) {
+function storageRequest(action, key, value, type = "snapi-storage") {
   return new Promise((resolve, reject) => {
     const id = String(++requestSequence);
     const timeout = setTimeout(() => {
       pending.delete(id);
-      reject(new Error("Хранилище не ответило"));
+      reject(new Error("Snapi не ответил на запрос пакета."));
     }, 20000);
     pending.set(id, { resolve, reject, timeout });
-    parent.postMessage({type:"snapi-storage", id, action, key, value}, "*");
+    parent.postMessage({type, id, action, key, value}, "*");
   });
 }
 const ui = {
   settings: Object.freeze(${JSON.stringify(settings)}),
+  notifications: {
+    send: (channel, payload) => storageRequest("send", channel, payload, "snapi-notification"),
+  },
   storage: {
     get: key => storageRequest("get", key),
     set: (key, value) => storageRequest("set", key, value),

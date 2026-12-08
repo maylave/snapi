@@ -1,7 +1,7 @@
 import type {ThemePalette} from "./themePalette";
 import {computed,defineAsyncComponent,type Component} from "vue";
-import {pluginState,commitPlugins,type Pack,type PackSetting} from "./packs";
-export interface Extension {theme?:ThemePalette;id:string;name:string;description?:string;source?:string;dependencies?:string[];view?:()=>Promise<{default:Component}>;layout?:()=>Promise<{default:Component}>;modal?:{id:string;load:()=>Promise<{default:Component}>;action:string;key:string};settings?:PackSetting[]}
+import {pluginState,commitPlugins,type Pack,type PackSetting,type PackNotification} from "./packs";
+export interface Extension {notifications?:PackNotification[];theme?:ThemePalette;id:string;name:string;description?:string;source?:string;dependencies?:string[];view?:()=>Promise<{default:Component}>;layout?:()=>Promise<{default:Component}>;modal?:{id:string;load:()=>Promise<{default:Component}>;action:string;key:string};settings?:PackSetting[]}
 const modules=import.meta.glob<{default:Extension}>("../../../packages/*/plugin.ts",{eager:true});
 export const catalog=Object.values(modules).map(m=>m.default);
 export const extensions=computed<Extension[]>(()=>{

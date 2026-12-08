@@ -4,6 +4,7 @@ import {
   Keyboard,
   Info,
   Sparkles,
+  Shield,
   Bell,
   Network,
   Puzzle,
@@ -15,6 +16,7 @@ import type { SettingsMenuItem } from "@/types/settings";
 export const SETTINGS_MENU_ITEMS: SettingsMenuItem[] = [
   { id: "appearance", label: "Внешний вид", icon: Palette },
   { id: "device", label: "Устройство", icon: Smartphone },
+  { id: "security", label: "Безопасность", icon: Shield },
   { id: "notifications", label: "Уведомления", icon: Bell },
   { id: "network", label: "Порт и сервер", icon: Network },
   { id: "hotkeys", label: "Горячие клавиши", icon: Keyboard },

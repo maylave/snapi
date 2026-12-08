@@ -1,6 +1,6 @@
 <!-- src/components/ui/UiHotkeyRecorder.vue -->
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from "vue";
+import { computed, ref, onMounted, onUnmounted } from "vue";
 
 const props = defineProps<{
   modelValue: { key: string; ctrl?: boolean; shift?: boolean; alt?: boolean };
@@ -11,7 +11,6 @@ const emit = defineEmits<{
 }>();
 
 const isRecording = ref(false);
-const displayText = ref("");
 
 // Форматируем сочетание для отображения
 const formatBinding = (b: typeof props.modelValue) => {
@@ -25,11 +24,10 @@ const formatBinding = (b: typeof props.modelValue) => {
   return parts.join(" + ") || "Не назначено";
 };
 
-displayText.value = formatBinding(props.modelValue);
+const displayText = computed(() => isRecording.value ? "Нажмите сочетание…" : formatBinding(props.modelValue));
 
 const startRecording = () => {
   isRecording.value = true;
-  displayText.value = "Нажмите сочетание...";
 };
 
 const handleKeyDown = (e: KeyboardEvent) => {
@@ -47,7 +45,6 @@ const handleKeyDown = (e: KeyboardEvent) => {
   };
 
   emit("update:modelValue", newBinding);
-  displayText.value = formatBinding(newBinding);
   isRecording.value = false;
 };
 
@@ -59,6 +56,8 @@ onUnmounted(() => window.removeEventListener("keydown", handleKeyDown));
   <button
     type="button"
     @click="startRecording"
+    @blur="isRecording = false"
+    :data-hotkey-recording="isRecording || undefined"
     class="min-w-[140px] px-3 py-2 text-sm rounded-md border transition-all duration-200 text-left font-mono"
     :class="[
       isRecording

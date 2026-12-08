@@ -63,7 +63,7 @@ export async function handleTextPacket(
         const messages = await messageController.loadMessagesChunk(chat.id, 50, offset);
         if (ws.readyState !== 1) return;
         if (peerAccess(peerId).mode !== scope.mode || !peerCanAccessChat(peerId, chat.id)) return;
-        for (const item of messages) FileManager.sendMessageFiles(ws, item.content, chat.id);
+        for (const item of messages) FileManager.sendMessageFiles(ws, item.content, chat.id, true);
         recordPeerTraffic(ws);
         await new Promise<void>((resolve, reject) => {
           ws.send(JSON.stringify({type:"SYNC_HISTORY",chatId:chat.id,nodes:offset === 0 ? ancestry : [],messages}),

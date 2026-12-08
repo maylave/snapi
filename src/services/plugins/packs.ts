@@ -2,7 +2,8 @@ import {parsePalette,type ThemePalette} from "./themePalette";
 import { shallowRef } from "vue";
 
 export interface PackSetting {key:string;label:string;type?:"number"|"text"|"boolean";default:number|string|boolean}
-export interface Pack { storageScope?: "device" | "synced"; theme?:ThemePalette; capability?:string; fullscreen?:boolean; settings?:PackSetting[]; apiVersion: 1; id: string; name: string; sidebar?: string; keywords?: string[]; dependencies?: string[]; description?: string; source: string }
+export interface PackNotification { id: string; label: string }
+export interface Pack { notifications?: PackNotification[]; storageScope?: "device" | "synced"; theme?:ThemePalette; capability?:string; fullscreen?:boolean; settings?:PackSetting[]; apiVersion: 1; id: string; name: string; sidebar?: string; keywords?: string[]; dependencies?: string[]; description?: string; source: string }
 interface State { flags?: Record<string,boolean>; preferences?: Record<string,string|number|boolean>; packs: (Pack & {enabled: boolean})[]; editor: boolean; views: Record<string,string> }
 const key = "snapi.plugin-library.v1";
 export function parsePack(value: unknown): Pack {
@@ -18,7 +19,14 @@ export function parsePack(value: unknown): Pack {
     s && typeof s.key==="string" && /^[a-z][a-z0-9_-]*$/i.test(s.key) && typeof s.label==="string" &&
     (s.type==="number" ? typeof s.default==="number" && Number.isFinite(s.default) : s.type==="text" ? typeof s.default==="string" : (!s.type || s.type==="boolean") && typeof s.default==="boolean")
   ))) throw Error("Некорректные настройки пакета");
-  return {storageScope:p.storageScope==="device" || p.storageScope==="synced" ? p.storageScope : undefined,theme,capability:p.capability,fullscreen:p.fullscreen===true,settings:p.settings,sidebar:p.sidebar?.trim(), keywords:p.keywords, dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source??""};
+  const notifications = p.notifications;
+  if (notifications !== undefined && (!Array.isArray(notifications) || notifications.length > 8 ||
+      !notifications.every(item => item && typeof item.id === "string" && /^[a-z][a-z0-9_-]{0,31}$/.test(item.id) &&
+        typeof item.label === "string" && item.label.trim() && item.label.length <= 60) ||
+      new Set(notifications.map(item => item.id)).size !== notifications.length)) {
+    throw Error("Проверьте типы уведомлений пакета.");
+  }
+  return {notifications,storageScope:p.storageScope==="device" || p.storageScope==="synced" ? p.storageScope : undefined,theme,capability:p.capability,fullscreen:p.fullscreen===true,settings:p.settings,sidebar:p.sidebar?.trim(), keywords:p.keywords, dependencies:p.dependencies, apiVersion: 1, id:p.id, name:p.name.trim(), description:typeof p.description === "string" ? p.description.trim() : "", source:p.source??""};
 }
 function read(): State {
   const raw = localStorage.getItem(key);

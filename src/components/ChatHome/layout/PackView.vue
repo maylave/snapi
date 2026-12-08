@@ -6,6 +6,8 @@ import {pluginState,type Pack} from "@/services/plugins/packs";
 import type {AppNode} from "@/types/chat";
 import {useNodeStore} from "@/stores/node";
 import {api} from "@/api/client";
+import { enabled } from "@/services/plugins/catalog";
+import { sendPackNotification } from "@/services/plugins/notifications";
 const props=defineProps<{chat:AppNode; pack:Pack}>();
 const emit=defineEmits<{close:[]}>();
 const store=useNodeStore();
@@ -38,7 +40,19 @@ async function flush(key:string){
 }
 function receive(event:MessageEvent){
   const target=frame.value?.contentWindow;
-  if (!target || event.source!==target || event.data?.type!=="snapi-storage") return;
+  if (!target || event.source !== target) return;
+  if (event.data?.type === "snapi-notification") {
+    const { id, key, value } = event.data;
+    const respond = (result: { value?: boolean; error?: string }) =>
+      target.postMessage({ type: "snapi-notification-result", id, ...result }, "*");
+    if (typeof id !== "string" || !enabled(props.pack)) return;
+    void sendPackNotification(props.pack, key, value).then(
+      sent => respond({ value: sent }),
+      error => respond({ error: String(error) }),
+    );
+    return;
+  }
+  if (event.data?.type !== "snapi-storage") return;
   const {id,action,key,value}=event.data;
   queue=queue.then(async()=>{
     try {
@@ -47,7 +61,7 @@ function receive(event:MessageEvent){
         if(action==="get"){
           const cached=await accessDeviceStorage(entryKey(key));
           const pending=await accessDeviceStorage(pendingKey(key));
-          const remote=Object.hasOwn(data.value,key)?JSON.parse(JSON.stringify(data.value[key])):undefined;
+          const remote=Object.prototype.hasOwnProperty.call(data.value,key)?JSON.parse(JSON.stringify(data.value[key])):undefined;
           const migrationKey=JSON.stringify([props.chat.id,props.pack.id,key,"sync-initialized"]);
           if(!pending && cached!==undefined && !(await accessDeviceStorage(migrationKey))){
             await accessDeviceStorage(pendingKey(key),{value:{value:cached}});
@@ -78,7 +92,7 @@ function receive(event:MessageEvent){
         const localKey=JSON.stringify([props.chat.id,props.pack.id,key]);
         if(action==="get"){
           let saved=await accessDeviceStorage(localKey);
-          if(saved===undefined && Object.hasOwn(data.value,key)){
+          if(saved===undefined && Object.prototype.hasOwnProperty.call(data.value,key)){
             saved=JSON.parse(JSON.stringify(data.value[key]));
             await accessDeviceStorage(localKey,{value:saved});
           }
@@ -91,7 +105,7 @@ function receive(event:MessageEvent){
         return;
       }
       if(action==="get"){
-        const result=Object.hasOwn(data.value,key)?JSON.parse(JSON.stringify(data.value[key])):undefined;
+        const result=Object.prototype.hasOwnProperty.call(data.value,key)?JSON.parse(JSON.stringify(data.value[key])):undefined;
         target.postMessage({type:"snapi-storage-result",id,value:result},"*");
         return;
       }

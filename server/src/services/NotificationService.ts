@@ -15,6 +15,8 @@ export interface NotificationSettings {
   startup: boolean;
   messages: boolean;
   devices: boolean;
+  files: boolean;
+  plugins: Record<string, boolean>;
 }
 
 export const defaultNotificationSettings: NotificationSettings = {
@@ -23,31 +25,42 @@ export const defaultNotificationSettings: NotificationSettings = {
   startup: true,
   messages: true,
   devices: true,
+  files: true,
+  plugins: {},
 };
 
 export interface NotificationPayload {
   title: string;
   body: string;
-  type?: "startup" | "message" | "device" | "system";
+  type?: string;
+  id?: string;
+  state?: "receiving" | "completed" | "error";
+  variant?: "info" | "success" | "warning" | "error";
   sound?: boolean;
 }
 
 class NotificationService {
   private settings: NotificationSettings = { ...defaultNotificationSettings };
-  private initialized = false;
+  private initialization?: Promise<void>;
   private startupNotificationSent = false;
+  private settingsWrite = Promise.resolve();
 
-  async init() {
-    if (this.initialized) return;
+  init() {
+    return this.initialization ??= this.loadSettings();
+  }
+
+  private async loadSettings() {
+
     try {
       const rows = await db
         .select()
         .from(SettingsChatTable)
         .where(eq(SettingsChatTable.id, "app_notifications_settings"));
-      if (rows.length > 0 && rows[0].settings) {
-        const stored = typeof rows[0].settings === "string"
-          ? JSON.parse(rows[0].settings)
-          : rows[0].settings;
+      const storedSettings = rows[0]?.settings;
+      if (storedSettings) {
+        const stored = typeof storedSettings === "string"
+          ? JSON.parse(storedSettings)
+          : storedSettings;
         this.settings = {
           ...defaultNotificationSettings,
           ...stored,
@@ -56,33 +69,44 @@ class NotificationService {
     } catch (e) {
       console.warn("[NotificationService] Ошибка чтения настроек из БД:", e);
     }
-    this.initialized = true;
+
   }
 
   getSettings(): NotificationSettings {
     return { ...this.settings };
   }
 
-  async updateSettings(updates: Partial<NotificationSettings>) {
+  updateSettings(updates: Partial<NotificationSettings>) {
+    const pending = this.settingsWrite.then(() => this.saveSettings(updates));
+    this.settingsWrite = pending.catch(() => {});
+    return pending;
+  }
+
+  private async saveSettings(updates: Partial<NotificationSettings>) {
     await this.init();
-    this.settings = { ...this.settings, ...updates };
+    const next = {
+      ...this.settings,
+      ...updates,
+      plugins: { ...this.settings.plugins, ...updates.plugins },
+    };
     try {
       await db
         .insert(SettingsChatTable)
         .values({
           id: "app_notifications_settings",
           name: "Настройки уведомлений",
-          settings: this.settings as any,
+          settings: next,
         })
         .onConflictDoUpdate({
           target: SettingsChatTable.id,
           set: {
-            settings: this.settings as any,
+            settings: next,
           },
         });
-      console.log("[NotificationService] Настройки обновлены:", this.settings);
+      this.settings = next;
+      appServer.notify("settings:notifications:changed", this.getSettings());
     } catch (e) {
-      console.warn("[NotificationService] Ошибка сохранения настроек:", e);
+      throw new Error("Не удалось сохранить настройки уведомлений.", { cause: e });
     }
   }
 
@@ -164,12 +188,16 @@ class NotificationService {
       return false;
     }
 
+    if (payload.type === "file" && !this.settings.files) return false;
+    if (payload.type?.startsWith("plugin:") && this.settings.plugins?.[payload.type] === false) return false;
+
     if (process.env.SNAPI_ANDROID_NOTIFICATION_TOKEN) {
+      if (payload.state === "receiving") return false;
       queueAndroidNotification(payload.title, payload.body ?? "");
       return true;
     }
 
-    const playSound = payload.sound !== undefined ? payload.sound : this.settings.sound;
+    const playSound = this.settings.sound && payload.sound !== false && payload.state !== "receiving";
     if (playSound) {
       this.playNotificationSound();
     }
@@ -177,25 +205,24 @@ class NotificationService {
     // 3. Проверяем: запущен ли клиент WebSocket (Tauri окно / браузер)
     const clientCount = appServer.getClientCount();
 
-    if (process.platform === "win32" && (payload.type === "message" || payload.type === "system")) {
+    if (process.platform === "win32") {
       const window = [...this.notificationWindows].find(socket => socket.readyState === WebSocket.OPEN);
       if (window) {
         window.send(JSON.stringify({
           event: "notification:custom",
-          data: { title: payload.title, body: payload.body, type: payload.type },
+          data: { ...payload, type: payload.type || "system" },
         }), error => {
-          if (error) this.sendNativeWindowsToast(payload.title, payload.body, false);
+          if (error && payload.state !== "receiving") this.sendNativeWindowsToast(payload.title, payload.body, false);
         });
         logDiagnostic("notification.window.sent");
       } else {
-        this.sendNativeWindowsToast(payload.title, payload.body, false);
+        if (payload.state !== "receiving") this.sendNativeWindowsToast(payload.title, payload.body, false);
       }
     } else if (clientCount > 0) {
       // Фронтенд или окно уведомления уже открыто — отправляем событие напрямую в Vue окно
       console.log(`[NotificationService] Отправка уведомления через открытый WebSocket (${clientCount} клиентов)`);
       appServer.notify("notification:custom", {
-        title: payload.title,
-        body: payload.body,
+        ...payload,
         type: payload.type || "system",
       });
     } else {
@@ -221,12 +248,12 @@ class NotificationService {
           child.unref();
         } catch (err) {
           console.error("[NotificationService] Не удалось запустить окно Tauri:", err);
-          this.sendNativeWindowsToast(payload.title, payload.body, false);
+          if (payload.state !== "receiving") this.sendNativeWindowsToast(payload.title, payload.body, false);
         }
       } else {
         // Резервный вариант: если бинарник приложения еще ни разу не скомпилирован
         console.warn("[NotificationService] Бинарник Tauri не найден, отправляем нативный тост");
-        this.sendNativeWindowsToast(payload.title, payload.body, false);
+        if (payload.state !== "receiving") this.sendNativeWindowsToast(payload.title, payload.body, false);
       }
     }
 

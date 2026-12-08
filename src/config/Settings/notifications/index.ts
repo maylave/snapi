@@ -7,8 +7,8 @@ export const notificationsSettings: SettingDefinition[] = [
 	// --- Раздел "Уведомления" ---
 	{
 		id: 'notifications_enabled',
-		label: 'Включить системные уведомления',
-		description: 'Главный переключатель уведомлений на рабочем столе Windows',
+		label: 'Уведомления Snapi',
+		description: 'Общий переключатель уведомлений приложения',
 		type: 'toggle',
 		component: UiToggle,
 		defaultValue: true,
@@ -43,6 +43,17 @@ export const notificationsSettings: SettingDefinition[] = [
 		label: 'Входящие сообщения',
 		description:
 			'Показывать уведомления при поступлении новых сообщений от собеседников',
+		type: 'toggle',
+		component: UiToggle,
+		defaultValue: true,
+		category: 'notifications',
+		group: 'Виды уведомлений',
+		dependsOn: { settingId: 'notifications_enabled', value: true }
+	},
+	{
+		id: 'notifications_files',
+		label: 'Входящие файлы',
+		description: 'Оповещения о приёме, завершении и ошибках передачи файлов',
 		type: 'toggle',
 		component: UiToggle,
 		defaultValue: true,

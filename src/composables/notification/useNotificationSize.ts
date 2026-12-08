@@ -1,4 +1,5 @@
 import { onMounted } from 'vue'
+import { isTauri } from '@tauri-apps/api/core'
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { currentMonitor } from '@tauri-apps/api/window'
 import { PhysicalPosition } from '@tauri-apps/api/dpi'
@@ -11,9 +12,10 @@ interface WindowPlacementOptions {
 
 export function useNotificationSize(options: WindowPlacementOptions = {}) {
 	const { margin = 24, autoMove = true, showAfterMove = true } = options
-	const currentWindow = getCurrentWebviewWindow()
+	const currentWindow = isTauri() ? getCurrentWebviewWindow() : undefined
 
 	const moveToBottomRight = async () => {
+		if (!currentWindow) return
 		try {
 			// Гарантируем скрытие из панели задач и поверх всех окон
 			try {
@@ -27,8 +29,8 @@ export function useNotificationSize(options: WindowPlacementOptions = {}) {
 				const windowSize = await currentWindow.outerSize()
 				const scaledMargin = margin * monitor.scaleFactor
 
-				const xPosition = monitor.size.width - windowSize.width - scaledMargin
-				const yPosition = monitor.size.height - windowSize.height - scaledMargin
+				const xPosition = monitor.workArea.position.x + monitor.workArea.size.width - windowSize.width - scaledMargin
+				const yPosition = monitor.workArea.position.y + monitor.workArea.size.height - windowSize.height - scaledMargin
 
 				await currentWindow.setPosition(
 					new PhysicalPosition(xPosition, yPosition)
@@ -44,6 +46,7 @@ export function useNotificationSize(options: WindowPlacementOptions = {}) {
 	}
 
 	const hideWindow = async () => {
+		if (!currentWindow) return
 		try {
 			await currentWindow.hide()
 		} catch (error) {

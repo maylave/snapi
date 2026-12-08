@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { useRouter } from "vue-router";
 import {
   RotateCcw,
   Search,
@@ -11,18 +10,18 @@ import {
 } from "lucide-vue-next";
 import DeviceSettingsList from "./DeviceSettingsList.vue";
 import SettingsBlock from "./SettingsBlock.vue";
+import { hotkeySettings } from "@/config/Settings/hotkeys";
+import PluginNotificationSettings from "./PluginNotificationSettings.vue";
 import SettingsGroup from "./SettingsGroup.vue";
 import DictionaryManager from "./DictionaryManager.vue";
 import { SETTINGS_DEFINITIONS } from "@/config/settingsDefinitions";
 import { useSettingsStore } from "@/stores/settings";
-import { usePluginStore } from "@/stores/plugins";
 import { useModalStore } from "@/stores/appModal";
 import type { SettingDefinition } from "@/types/settings";
 import { APP_VERSION } from "@/version";
 
 const props = defineProps<{ activeTab: string }>();
 
-const router = useRouter();
 const modalStore = useModalStore();
 
 const settings = useSettingsStore();
@@ -34,6 +33,7 @@ const settings = useSettingsStore();
 const definitionById = new Map(SETTINGS_DEFINITIONS.map((d) => [d.id, d]));
 
 const isVisible = (s: SettingDefinition) => {
+  if (s.visible && !s.visible()) return false;
   if (!s.dependsOn) return true;
   const parent = definitionById.get(s.dependsOn.settingId);
   return !parent || settings.get(parent) === s.dependsOn.value;
@@ -71,7 +71,7 @@ interface Section {
 }
 
 const sections = computed<Section[]>(() => {
-  const list = SETTINGS_DEFINITIONS.filter(
+  const list = [...SETTINGS_DEFINITIONS, ...hotkeySettings()].filter(
     (s) =>
       (isSearching.value ? matches(s) : s.category === props.activeTab) &&
       isVisible(s),
@@ -175,10 +175,12 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
         :description="setting.description"
       >
         <div class="flex flex-col gap-2 w-full max-w-full">
+          <kbd v-if="setting.shortcut" class="self-start rounded-md border border-(--menu-border) px-2 py-1 text-xs text-on-surface">{{ setting.shortcut }}</kbd>
           <!-- 1. Компонент статуса (например, для проверки соединения порта) -->
           <component 
             v-if="setting.statusComponent" 
-            :is="setting.statusComponent" 
+            :is="setting.statusComponent"
+            v-bind="setting.statusProps"
           />
 
           <!-- 2. Элементы управления (инпут и кнопки) -->
@@ -222,6 +224,8 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
       </SettingsBlock>
       </template>
     </component>
+
+    <PluginNotificationSettings v-if="activeTab === 'notifications' && !isSearching" />
 
     <!-- Пустое состояние -->
     <div

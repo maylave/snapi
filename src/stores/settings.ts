@@ -1,6 +1,6 @@
 import { api } from "@/api/client";
-import type { LocalRetention } from "@/api/protocol";
-import { localRetentionKeys } from "@/config/Settings/device";
+import type { LocalRetention, NotificationPreferences } from "@/api/protocol";
+import { localRetentionKeys } from "@/config/Settings/security";
 import { ref, watch } from "vue";
 import { defineStore } from "pinia";
 import { useThemeStore } from "@/stores/theme"; // поправь путь под свой файл
@@ -108,44 +108,45 @@ export const useSettingsStore = defineStore("settings", () => {
     },
     { deep: true },
   );
-  // Синхронизация настроек уведомлений с бэкендом
-  const syncNotificationsToBackend = () => {
-    try {
-      api.request("settings:notifications:update", {
-        enabled: values.value.notifications_enabled !== false,
-        sound: values.value.notifications_sound !== false,
-        startup: values.value.notifications_startup !== false,
-        messages: values.value.notifications_messages !== false,
-        devices: values.value.notifications_devices !== false,
-      }).catch(() => {});
-    } catch {}
-  };
+  const notificationKeys = {
+    enabled: "notifications_enabled",
+    sound: "notifications_sound",
+    startup: "notifications_startup",
+    messages: "notifications_messages",
+    devices: "notifications_devices",
+    files: "notifications_files",
+  } as const;
+  const notificationEntries = Object.entries(notificationKeys) as [keyof typeof notificationKeys, string][];
+  let receivingNotificationSettings = false;
 
-  watch(
-    () => [
-      values.value.notifications_enabled,
-      values.value.notifications_sound,
-      values.value.notifications_startup,
-      values.value.notifications_messages,
-      values.value.notifications_devices,
-    ],
-    () => {
-      syncNotificationsToBackend();
+  function applyNotificationSettings(current: NotificationPreferences) {
+    receivingNotificationSettings = true;
+    for (const [key, id] of notificationEntries) {
+      if (typeof current[key] === "boolean") values.value[id] = current[key];
     }
-  );
+    receivingNotificationSettings = false;
+  }
 
-  api.onOpen(async () => {
+  async function loadNotificationSettings() {
     try {
-      const serverNotifs = await api.request("settings:notifications:get");
-      if (serverNotifs) {
-        if (values.value.notifications_enabled === undefined) values.value.notifications_enabled = serverNotifs.enabled;
-        if (values.value.notifications_sound === undefined) values.value.notifications_sound = serverNotifs.sound;
-        if (values.value.notifications_startup === undefined) values.value.notifications_startup = serverNotifs.startup;
-        if (values.value.notifications_messages === undefined) values.value.notifications_messages = serverNotifs.messages;
-        if (values.value.notifications_devices === undefined) values.value.notifications_devices = serverNotifs.devices;
-      }
+      applyNotificationSettings(await api.request("settings:notifications:get"));
     } catch {}
-  });
+  }
+
+  api.on("settings:notifications:changed", applyNotificationSettings);
+  api.onOpen(loadNotificationSettings);
+  watch(
+    () => notificationEntries.map(([, id]) => values.value[id]),
+    (next, previous) => {
+      if (receivingNotificationSettings || api.status.value !== "open") return;
+      const patch: Partial<NotificationPreferences> = {};
+      for (const [index, [key]] of notificationEntries.entries()) {
+        if (next[index] !== previous[index]) patch[key] = next[index] !== false;
+      }
+      void api.request("settings:notifications:update", patch).catch(loadNotificationSettings);
+    },
+    { flush: "sync" },
+  );
 
   const getSizeAvatarHeader = (): string => {
     const rawSize = Number();

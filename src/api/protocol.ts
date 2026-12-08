@@ -126,44 +126,35 @@ export interface ApiActions {
     res: { success: boolean; config: DeviceTransferConfig };
   };
 
-  "notification:send": {
-    req: {
-      title: string;
-      body: string;
-      type?: "startup" | "message" | "device" | "system";
-      sound?: boolean;
-    };
-    res: { success: boolean };
-  };
+  "notification:send": { req: AppNotification & { sound?: boolean }; res: { success: boolean } };
   "notification:subscribe-window": { req: void; res: { success: boolean } };
-  "notification:test": {
-    req: void;
-    res: { success: boolean };
-  };
-  "settings:notifications:get": {
-    req: void;
-    res: {
-      enabled: boolean;
-      sound: boolean;
-      startup: boolean;
-      messages: boolean;
-      devices: boolean;
-    };
-  };
-  "settings:notifications:update": {
-    req: Partial<{
-      enabled: boolean;
-      sound: boolean;
-      startup: boolean;
-      messages: boolean;
-      devices: boolean;
-    }>;
-    res: { success: boolean };
-  };
+  "notification:test": { req: void; res: { success: boolean } };
+  "settings:notifications:get": { req: void; res: NotificationPreferences };
+  "settings:notifications:update": { req: Partial<NotificationPreferences>; res: { success: boolean } };
+}
+
+export interface NotificationPreferences {
+  enabled: boolean;
+  sound: boolean;
+  startup: boolean;
+  messages: boolean;
+  devices: boolean;
+  files: boolean;
+  plugins: Record<string, boolean>;
+}
+
+export interface AppNotification {
+  title: string;
+  body: string;
+  type: string;
+  id?: string;
+  state?: "receiving" | "completed" | "error";
+  variant?: "info" | "success" | "warning" | "error";
 }
 
 export interface ServerEvents {
-  "notification:custom": { title: string; body?: string; type: string };
+  "notification:custom": AppNotification;
+  "settings:notifications:changed": NotificationPreferences;
   "app:error": { message: string; details?: unknown; timestamp: number };
   "app:success": { action: string; message: string };
   "app:loading": {

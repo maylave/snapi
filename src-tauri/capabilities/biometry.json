@@ -1,0 +1,7 @@
+{
+  "identifier": "app-biometry",
+  "description": "System authentication for the main Snapi window",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["biometry:default"]
+}

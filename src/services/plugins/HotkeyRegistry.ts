@@ -1,8 +1,9 @@
 // src/services/plugins/HotkeyRegistry.ts
+import { shallowReactive } from "vue";
 import type { HotkeyDefinition } from "./api/hotkeys";
 
 class HotkeyRegistry {
-  private hotkeys = new Map<string, HotkeyDefinition>();
+  private hotkeys = shallowReactive(new Map<string, HotkeyDefinition>());
 
   register(def: HotkeyDefinition) {
     this.hotkeys.set(def.action, def);

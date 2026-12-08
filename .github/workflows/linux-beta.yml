@@ -2,9 +2,7 @@ name: Linux release package
 
 on:
   push:
-    branches: [v3]
-    paths: [.github/workflows/linux-beta.yml]
-    tags: [v0.20.5]
+    tags: ['v0.20.7']
 
 permissions:
   contents: write
@@ -15,8 +13,6 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: v0.20.5
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -31,11 +27,11 @@ jobs:
           node scripts/stage-linux.mjs
           npx tauri build --bundles deb
           mkdir -p artifacts
-          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20.5-Linux-amd64.deb
+          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20.7-Linux-amd64.deb
           dpkg-deb --field artifacts/*.deb Package Version Architecture
       - name: Install and verify backend startup
         run: |
-          sudo apt-get install -y ./artifacts/Snapi-0.20.5-Linux-amd64.deb
+          sudo apt-get install -y ./artifacts/Snapi-0.20.7-Linux-amd64.deb
           export XDG_DATA_HOME="$(mktemp -d)"
           xvfb-run -a /usr/bin/snapi-app > /tmp/snapi-linux.log 2>&1 &
           for attempt in $(seq 1 40); do
@@ -55,8 +51,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view v0.20.5 >/dev/null 2>&1; then
-            gh release upload v0.20.5 artifacts/Snapi-0.20.5-Linux-amd64.deb --clobber
-          else
-            gh release create v0.20.5 artifacts/Snapi-0.20.5-Linux-amd64.deb --verify-tag --title "Snapi 0.20.5" --generate-notes --prerelease
-          fi
+          gh release upload v0.20.7 artifacts/Snapi-0.20.7-Linux-amd64.deb

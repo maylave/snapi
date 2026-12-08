@@ -16,6 +16,7 @@ export interface HotkeyValue {
   ctrl?: boolean;
   shift?: boolean;
   alt?: boolean;
+  meta?: boolean;
 }
 
 /** Объединенный тип для значений любых настроек */
@@ -77,6 +78,9 @@ export interface SettingDefinition {
   // -- Новые поля для Config-Driven UI --
   /** Вспомогательный компонент для вывода статуса (рендерится над инпутом) */
   statusComponent?: Component;
+  statusProps?: Record<string, unknown>;
+  visible?: () => boolean;
+  shortcut?: string;
   /** Кнопки, которые будут выведены рядом с полем ввода */
   actions?: SettingAction[];
 

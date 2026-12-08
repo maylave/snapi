@@ -1,3 +1,8 @@
+#[cfg(target_os = "windows")]
+mod windows_hello;
+#[cfg(windows)]
+mod desktop_tray;
+
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -404,7 +409,12 @@ pub fn run() {
         }
     }
 
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+
+    #[cfg(windows)]
+    let builder = builder.on_window_event(desktop_tray::hide_on_close);
+
+    let app = builder
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             list_workspace_templates,
@@ -416,7 +426,15 @@ pub fn run() {
             get_default_install_dir,
             perform_installation,
             launch_installed_app,
-            start_local_backend
+            start_local_backend,
+            #[cfg(target_os = "windows")]
+            windows_hello::windows_hello_available,
+            #[cfg(target_os = "windows")]
+            windows_hello::verify_windows_hello,
+            #[cfg(windows)]
+            desktop_tray::sync_tray_notifications,
+            #[cfg(windows)]
+            desktop_tray::finish_tray_exit
         ])
         .setup(|app| {
             println!(">>> Setup hook started!");
@@ -500,6 +518,10 @@ pub fn run() {
                     let _ = notif_win.show();
                 }
             } else {
+                #[cfg(windows)]
+                if let Err(error) = desktop_tray::install(app) {
+                    eprintln!("Snapi tray failed to start: {error}");
+                }
                 println!(">>> Mode: Normal. Showing main window.");
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.show();
@@ -525,8 +547,11 @@ pub fn run() {
 #[cfg(mobile)]
 #[tauri::mobile_entry_point]
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default().plugin(tauri_plugin_opener::init());
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_biometry::init());
+
+    builder
         .run(tauri::generate_context!())
         .expect("failed to start Snapi Mobile");
 }

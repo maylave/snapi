@@ -552,6 +552,7 @@ const onPanelConfirm = (payload: any) => {
         <div class="flex-1 min-w-0 pb-1">
           <textarea
             ref="textareaRef"
+            data-chat-composer
             :value="inputStore.text"
             @input="onDraftInput"
             @blur="emit('typing', false)"

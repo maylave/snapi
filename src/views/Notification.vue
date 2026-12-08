@@ -1,142 +1,197 @@
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
-import { useRoute } from 'vue-router'
-import { useNotificationSize } from '@/composables/notification/useNotificationSize'
-import { X, Bell, MessageSquare, ShieldAlert } from 'lucide-vue-next'
-import { api } from '@/api/client'
-import { invoke, isTauri } from '@tauri-apps/api/core'
-import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { computed, onMounted, onUnmounted, ref } from "vue";
+import { useRoute } from "vue-router";
+import { Bell, Check, CircleAlert, FileDown, MessageSquare, Shield, X } from "lucide-vue-next";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import { useNotificationSize } from "@/composables/notification/useNotificationSize";
+import { api } from "@/api/client";
+import type { AppNotification, NotificationPreferences } from "@/api/protocol";
 
-const route = useRoute()
-const { moveToBottomRight, hideWindow } = useNotificationSize({ autoMove: false })
+const route = useRoute();
+const { moveToBottomRight, hideWindow } = useNotificationSize({ autoMove: false });
+const current = ref<AppNotification>();
+const queue: AppNotification[] = [];
+const isCliOnly = ref(false);
+let timer: ReturnType<typeof setTimeout> | undefined;
+let leaving = false;
+let stopped = false;
 
-const title = ref(String(route.query.title || 'Snapi'))
-const body = ref(String(route.query.body || 'Новое уведомление'))
-const type = ref(String(route.query.type || 'info'))
-const isVisible = ref(false)
-const isCliOnly = ref(false)
+const icon = computed(() => {
+  const item = current.value;
+  if (item?.state === "error" || item?.variant === "error" || item?.variant === "warning") return CircleAlert;
+  if (item?.state === "completed" || item?.variant === "success") return Check;
+  if (item?.type === "file") return FileDown;
+  if (item?.type === "message") return MessageSquare;
+  if (item?.type === "device") return Shield;
+  return Bell;
+});
 
-let hideTimer: ReturnType<typeof setTimeout> | null = null
-
-const closeNotification = async () => {
-  if (hideTimer) clearTimeout(hideTimer)
-  isVisible.value = false
-  setTimeout(async () => {
-    await hideWindow()
-    if (isCliOnly.value) {
-      try {
-        const currentWin = getCurrentWebviewWindow()
-        await currentWin.destroy()
-      } catch {}
-    }
-  }, 300)
+function restartTimer() {
+  clearTimeout(timer);
+  timer = setTimeout(closeNotification, current.value?.state === "receiving" ? 3500 : 5000);
 }
 
-const showWithContent = async (payload: { title?: string; body?: string; type?: string; isCliNotificationOnly?: boolean }) => {
-  if (payload.title) title.value = payload.title
-  if (payload.body) body.value = payload.body
-  if (payload.type) type.value = payload.type
-  if (payload.isCliNotificationOnly) isCliOnly.value = true
-
-  if (hideTimer) clearTimeout(hideTimer)
-  
-  await moveToBottomRight()
-  isVisible.value = true
-
-  // Автоматическое скрытие через 5 секунд
-  hideTimer = setTimeout(() => {
-    closeNotification()
-  }, 5000)
+function closeNotification() {
+  if (!current.value) return;
+  clearTimeout(timer);
+  leaving = true;
+  current.value = undefined;
 }
 
-const unbind = api.on('notification:custom', data => {
-  void showWithContent(data)
-})
-function subscribeWindow() {
-  if (!isTauri() || getCurrentWebviewWindow().label !== 'notification' || isCliOnly.value) return
-  void api.request('notification:subscribe-window').catch(() => {})
+function showNext() {
+  if (stopped || leaving || current.value) return;
+  const item = queue.shift();
+  if (!item) return;
+  current.value = item;
+  void moveToBottomRight();
+  restartTimer();
 }
-const unbindOpen = api.onOpen(subscribeWindow)
-onUnmounted(() => {
-  unbind()
-  unbindOpen()
-  if (hideTimer) clearTimeout(hideTimer)
-})
 
-onMounted(async () => {
-  // 1. Проверяем, запустился ли процесс через CLI флаг --notification
-  try {
-    const cliData = await invoke<any>('get_cli_notification')
-    if (cliData) {
-      isCliOnly.value = true
-      await showWithContent(cliData)
-    } else if (route.query.title || route.query.body) {
-      // 2. Или параметры через URL Query
-      await showWithContent({
-        title: String(route.query.title || 'Snapi Messenger'),
-        body: String(route.query.body || 'Приложение запущено и работает в фоне!'),
-        type: String(route.query.type || 'info')
-      })
-    }
-  } catch (e) {
-    if (route.query.title || route.query.body) {
-      await showWithContent({
-        title: String(route.query.title || 'Snapi Messenger'),
-        body: String(route.query.body || 'Приложение запущено и работает в фоне!'),
-        type: String(route.query.type || 'info')
-      })
-    }
+function enqueue(item: AppNotification) {
+  if (stopped || (isCliOnly.value && current.value)) return;
+  if (item.id && current.value?.id === item.id) {
+    current.value = item;
+    restartTimer();
+    return;
   }
+  const index = item.id ? queue.findIndex(queued => queued.id === item.id) : -1;
+  if (index >= 0) queue.splice(index, 1, item);
+  else {
+    if (queue.length >= 8) queue.shift();
+    queue.push(item);
+  }
+  showNext();
+}
 
-  if (api.status.value === 'open') subscribeWindow()
+function allowed(item: AppNotification, settings: NotificationPreferences) {
+  if (!settings.enabled) return false;
+  switch (item.type) {
+    case "startup": return settings.startup;
+    case "message": return settings.messages;
+    case "device": return settings.devices;
+    case "file": return settings.files;
+    default: return settings.plugins?.[item.type] !== false;
+  }
+}
 
-})
+async function afterLeave() {
+  leaving = false;
+  showNext();
+  if (current.value) return;
+  await hideWindow();
+  if (current.value) await moveToBottomRight();
+  else if (isCliOnly.value) await getCurrentWebviewWindow().destroy().catch(() => {});
+}
+
+const unbind = api.on("notification:custom", enqueue);
+const unbindSettings = api.on("settings:notifications:changed", settings => {
+  const remaining = queue.filter(item => allowed(item, settings));
+  queue.splice(0, queue.length, ...remaining);
+  if (current.value && !allowed(current.value, settings)) closeNotification();
+});
+
+function subscribeWindow() {
+  if (!isTauri() || isCliOnly.value || getCurrentWebviewWindow().label !== "notification") return;
+  void api.request("notification:subscribe-window").catch(() => {});
+}
+
+let unbindOpen: (() => void) | undefined;
+onMounted(async () => {
+  const cli = isTauri()
+    ? await invoke<AppNotification | null>("get_cli_notification").catch(() => null)
+    : null;
+  if (stopped) return;
+  if (cli) {
+    isCliOnly.value = true;
+    enqueue(cli);
+    return;
+  }
+  if (route.query.title || route.query.body) {
+    enqueue({
+      title: String(route.query.title || "Snapi"),
+      body: String(route.query.body || ""),
+      type: String(route.query.type || "system"),
+    });
+  }
+  unbindOpen = api.onOpen(subscribeWindow);
+});
+
+onUnmounted(() => {
+  stopped = true;
+  unbind();
+  unbindSettings();
+  unbindOpen?.();
+  clearTimeout(timer);
+});
 </script>
 
 <template>
-  <div class="h-screen w-screen p-2 flex items-center justify-center bg-transparent overflow-hidden">
-    <Transition
-      enter-active-class="transition duration-300 ease-out"
-      enter-from-class="transform translate-y-4 opacity-0 scale-95"
-      enter-to-class="transform translate-y-0 opacity-100 scale-100"
-      leave-active-class="transition duration-200 ease-in"
-      leave-from-class="transform translate-y-0 opacity-100 scale-100"
-      leave-to-class="transform translate-y-4 opacity-0 scale-95"
-    >
-      <div
-        v-if="isVisible"
-        class="relative flex items-start justify-between w-full overflow-hidden p-4 rounded-2xl bg-[#1e293b]/95 backdrop-blur-xl border border-white/10 shadow-2xl select-none"
+  <div class="notice-window">
+    <Transition name="notice" @after-leave="afterLeave">
+      <article
+        v-if="current"
+        class="notice-card"
+        :class="['notice-card--' + (current.state ?? current.variant ?? 'info')]"
+        role="status"
+        aria-live="polite"
       >
-        <div class="absolute inset-0 -z-10 bg-[var(--color-accent,#38bdf8)] opacity-10"></div>
-
-        <div class="flex items-start gap-3 min-w-0 flex-1 pr-2">
-          <!-- Иконка типа -->
-          <div class="flex size-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
-            <MessageSquare v-if="type === 'message'" class="size-4.5" />
-            <ShieldAlert v-else-if="type === 'device'" class="size-4.5" />
-            <Bell v-else class="size-4.5" />
-          </div>
-
-          <div class="flex flex-col min-w-0 flex-1">
-            <span class="text-xs font-semibold text-white truncate">
-              {{ title }}
-            </span>
-            <span class="mt-0.5 text-xs text-slate-300 line-clamp-2 leading-relaxed">
-              {{ body }}
-            </span>
-          </div>
+        <span class="notice-icon"><component :is="icon" :size="21" aria-hidden="true" /></span>
+        <div class="notice-content">
+          <div class="notice-title">{{ current.title }}</div>
+          <div class="notice-body">{{ current.body }}</div>
         </div>
-
-        <!-- Кнопка закрытия -->
-        <button
-          type="button"
-          @click="closeNotification"
-          class="shrink-0 p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors focus:outline-none cursor-pointer"
-          title="Закрыть"
-        >
-          <X class="size-4" />
+        <button type="button" class="notice-close" aria-label="Закрыть уведомление" @click="closeNotification">
+          <X :size="17" aria-hidden="true" />
         </button>
-      </div>
+        <div v-if="current.state === 'receiving'" class="notice-progress" aria-hidden="true"><span></span></div>
+      </article>
     </Transition>
   </div>
 </template>
+
+<style scoped>
+.notice-window { display: grid; align-items: end; width: 100vw; min-height: 100vh; padding: 10px; }
+.notice-card {
+  --notice-accent: var(--color-accent, #38bdf8);
+  display: grid;
+  position: relative;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding: 14px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--notice-accent) 26%, transparent);
+  border-radius: 17px;
+  background: var(--color-surface-container, #152236);
+  color: var(--color-on-surface, white);
+  box-shadow: var(--menu-shadow);
+}
+.notice-card--completed, .notice-card--success { --notice-accent: #34d399; }
+.notice-card--error { --notice-accent: #fb7185; }
+.notice-card--warning { --notice-accent: #fbbf24; }
+.notice-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--notice-accent);
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.notice-card--completed .notice-icon { animation: notice-check 420ms ease both; }
+.notice-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 650; }
+.notice-body { margin-top: 3px; overflow-wrap: anywhere; font-size: .8rem; color: var(--color-on-surface-variant, #bdcadd); line-clamp: 2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.notice-close { display: grid; place-items: center; width: 29px; height: 29px; border-radius: 8px; }
+.notice-close:hover { background: rgb(255 255 255 / 10%); }
+.notice-progress { position: absolute; inset: auto 0 0; height: 3px; background: color-mix(in srgb, var(--notice-accent) 15%, transparent); }
+.notice-progress span { display: block; width: 38%; height: 100%; background: var(--notice-accent); animation: notice-progress 1.4s ease-in-out infinite; }
+.notice-enter-active, .notice-leave-active { transition: opacity 180ms ease, transform 180ms ease; }
+.notice-enter-from, .notice-leave-to { opacity: 0; transform: translateY(8px) scale(.98); }
+@keyframes notice-check { from { transform: scale(.75); } 55% { transform: scale(1.13); } to { transform: scale(1); } }
+@keyframes notice-progress { from { transform: translateX(-100%); } to { transform: translateX(265%); } }
+@media (prefers-reduced-motion: reduce) {
+  .notice-enter-active, .notice-leave-active { transition: none; }
+  .notice-card--completed .notice-icon, .notice-progress span { animation: none; }
+}
+</style>
