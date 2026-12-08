@@ -6,6 +6,7 @@ import ChatRoom from "../chat-room/ChatRoom.vue";
 import ChatInput from "../chat-input/ChatInput.vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
+import { useDeviceNamesStore } from "@/stores/deviceNames";
 import { useChatTyping } from "@/composables/useChatTyping";
 import { useChatSettingsStore } from "@/stores/chatSettings";
 import type { ChatAttachment } from "@/config/chatInput";
@@ -24,6 +25,7 @@ const sending = computed(() => !!submission.value);
 const messagesStore = useMessagesStore();
 const nodeStore = useNodeStore();
 const chatSettingsStore = useChatSettingsStore();
+const deviceNames = useDeviceNamesStore();
 const { peers, onTyping, stopTyping } = useChatTyping(() => nodeStore.activeChatId);
 watch(() => messagesStore.editingMessage, message => {
   if (message) stopTyping();
@@ -98,7 +100,7 @@ function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
     @dragenter="enterFileDrop" @dragleave="leaveFileDrop"
     @dragover="allowFileDrop" @drop.capture="attachDroppedFiles">
     <div class="relative isolate h-full w-full">
-      <ChatRoom v-if="nodeStore.activeChatId" :typing-count="peers.size" />
+      <ChatRoom v-if="nodeStore.activeChatId" :typing-names="Array.from(peers.keys(), deviceNames.label)" />
       <div v-else class="grid h-full place-content-center px-6 text-center text-on-surface">
         <h1 class="text-2xl font-semibold">Новый чат</h1>
         <p class="mt-2 text-sm opacity-75">Напишите первое сообщение, чтобы начать переписку.</p>

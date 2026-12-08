@@ -1,156 +1,83 @@
-<!-- src/components/ChatHome/right-sidebar/FilterMedia.vue -->
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { ChevronLeft, ChevronRight } from "lucide-vue-next";
+import { attachmentTypes, type AttachmentKind } from "./attachmentTypes";
 
-const props = defineProps<{
-  tab: string;
-}>();
+type Filter = AttachmentKind | "all";
+const props = defineProps<{ tab: Filter }>();
+const emit = defineEmits<{ "update:tab": [value: Filter] }>();
+const tabs = [["all", "Все"], ...attachmentTypes] as const;
+const viewport = ref<HTMLElement>();
+const track = ref<HTMLElement>();
+const marker = ref({ width: "0px", transform: "translateX(0px)", opacity: 0 });
+const atStart = ref(true);
+const atEnd = ref(false);
+let observer: ResizeObserver | undefined;
 
-const emit = defineEmits<{
-  "update:tab": [value: string];
-}>();
+function updateEdges() {
+  const view = viewport.value;
+  if (!view) return;
+  atStart.value = view.scrollLeft <= 1;
+  atEnd.value = view.scrollLeft + view.clientWidth >= view.scrollWidth - 1;
+}
 
-const tabs = ["Все", "Фото", "Видео", "Файлы", "Код"] as const;
+function positionMarker(reveal = false) {
+  const selected = track.value?.querySelector<HTMLButtonElement>('[aria-pressed="true"]');
+  const view = viewport.value;
+  if (!selected || !view) return;
+  marker.value = { width: selected.offsetWidth + "px", transform: "translateX(" + selected.offsetLeft + "px)", opacity: 1 };
+  if (reveal) {
+    const left = selected.offsetLeft - 4;
+    const right = selected.offsetLeft + selected.offsetWidth + 4;
+    if (left < view.scrollLeft) view.scrollTo({ left });
+    else if (right > view.scrollLeft + view.clientWidth) view.scrollTo({ left: right - view.clientWidth });
+  }
+  updateEdges();
+}
 
-const VISIBLE_COUNT = 4;
-const isActive = (t: string) => props.tab === t;
+function slide(direction: number) {
+  if (viewport.value) viewport.value.scrollBy({ left: direction * viewport.value.clientWidth * 0.8 });
+}
 
-const containerRef = ref<HTMLElement | null>(null);
-const buttonRefs = ref<(HTMLButtonElement | null)[]>([]);
-
-const offset = ref(0);
-const maxOffset = computed(() => Math.max(0, tabs.length - VISIBLE_COUNT));
-const tabWidthPercent = computed(() => 100 / tabs.length);
-
-const trackStyle = computed(() => ({
-  transform: `translateX(-${offset.value * tabWidthPercent.value}%)`,
-  width: `${(tabs.length / VISIBLE_COUNT) * 100}%`,
-}));
-
-const indicatorStyle = ref<Record<string, string>>({ opacity: "0" });
-
-const updateIndicator = async () => {
-  await nextTick();
-  await new Promise((r) => setTimeout(r, 50));
-  await nextTick();
-
-  const activeIdx = tabs.findIndex((t) => t === props.tab);
-  if (activeIdx === -1 || !containerRef.value) return;
-
-  const localIdx = activeIdx - offset.value;
-  if (localIdx < 0 || localIdx >= VISIBLE_COUNT) return;
-
-  const btn = buttonRefs.value[localIdx];
-  const container = containerRef.value;
-  if (!btn) return;
-
-  const containerRect = container.getBoundingClientRect();
-  const btnRect = btn.getBoundingClientRect();
-
-  indicatorStyle.value = {
-    width: `${btnRect.width}px`,
-    transform: `translateX(${btnRect.left - containerRect.left}px)`,
-    opacity: "1",
-  };
-};
-
-watch(
-  () => props.tab,
-  (newTab) => {
-    const idx = tabs.findIndex((t) => t === newTab);
-    if (idx === -1) return;
-
-    const visibleEnd = offset.value + VISIBLE_COUNT;
-
-    if (idx >= visibleEnd) {
-      offset.value = Math.min(idx, maxOffset.value);
-    } else if (idx < offset.value) {
-      offset.value = Math.max(idx, 0);
-    }
-    updateIndicator();
-  },
-);
-
+watch(() => props.tab, async () => { await nextTick(); positionMarker(true); }, { flush: "post" });
 onMounted(() => {
-  updateIndicator();
+  positionMarker(true);
+  observer = new ResizeObserver(() => positionMarker());
+  if (viewport.value) observer.observe(viewport.value);
+  if (track.value) observer.observe(track.value);
 });
-
-const pressedIndex = ref<number | null>(null);
-
-const onTap = (item: string, index: number) => {
-  pressedIndex.value = index;
-  emit("update:tab", item);
-  setTimeout(() => {
-    pressedIndex.value = null;
-  }, 250);
-};
-
-const slideNext = () => {
-  if (offset.value < maxOffset.value) {
-    offset.value = Math.min(offset.value + 1, maxOffset.value);
-    updateIndicator();
-  }
-};
-
-const slidePrev = () => {
-  if (offset.value > 0) {
-    offset.value = Math.max(offset.value - 1, 0);
-    updateIndicator();
-  }
-};
-
-const canSlideLeft = computed(() => offset.value > 0);
-const canSlideRight = computed(() => offset.value < maxOffset.value);
+onBeforeUnmount(() => observer?.disconnect());
 </script>
 
 <template>
-  <div
-    class="relative mb-3 overflow-hidden rounded-xl bg-white/[0.03] border border-white/[0.06]"
-  >
-    <div ref="containerRef" class="overflow-hidden">
-      <div
-        class="flex gap-1 p-1 transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]"
-        :style="trackStyle"
-      >
-        <button
-          v-for="(item, index) in tabs"
-          :key="item"
-          :ref="
-            (el) => {
-              if (index >= offset && index < offset + VISIBLE_COUNT)
-                buttonRefs[index - offset] = el as HTMLButtonElement | null;
-            }
-          "
-          type="button"
-          class="flex-1 min-w-0 py-1.5 rounded-lg text-[10px] font-medium relative whitespace-nowrap transition-all duration-200 ease-out"
-          :class="[
-            isActive(item) ? 'text-white' : 'text-white/30 hover:text-white/60',
-            pressedIndex === index ? 'scale-90' : '',
-          ]"
-          @click="onTap(item, index)"
-        >
-          <span class="relative z-10">{{ item }}</span>
-        </button>
+  <div class="flex w-full min-w-0 items-center rounded-full border border-(--menu-border) bg-(--menu-hover)">
+    <button type="button" class="nav-arrow" :disabled="atStart" aria-label="Предыдущие категории" @click="slide(-1)">
+      <ChevronLeft class="size-3.5" />
+    </button>
+    <div ref="viewport" class="filter-scroll min-w-0 flex-1 overflow-x-auto" @scroll.passive="updateEdges">
+      <div ref="track" class="relative flex w-max items-center gap-1 p-1">
+        <span aria-hidden="true" class="filter-marker absolute inset-y-1 left-0 rounded-full bg-(--chat-panel-accent)"
+          :style="marker" />
+        <button v-for="[key, label] in tabs" :key="key" type="button" :aria-pressed="tab === key"
+          class="relative shrink-0 rounded-full px-2.5 py-1.5 text-xs transition-transform motion-safe:active:scale-95"
+          :class="tab === key ? 'text-(--chat-panel-accent-text)' : 'hover:bg-(--menu-hover)'"
+          @click="emit('update:tab', key)">{{ label }}</button>
       </div>
     </div>
-
-    <!-- Скользящий индикатор -->
-    <div
-      class="absolute top-1 bottom-1 left-0 rounded-lg pointer-events-none transition-all duration-300 ease-[cubic-bezier(0.34,1.56,0.64,1)]"
-      :style="indicatorStyle"
-    >
-      <div class="absolute inset-0 rounded-lg bg-white/[0.1]" />
-    </div>
-
-    <div
-      v-if="canSlideLeft"
-      class="absolute left-0 top-0 bottom-0 w-[6px] z-20 cursor-pointer"
-      @mouseenter="slidePrev"
-    />
-    <div
-      v-if="canSlideRight"
-      class="absolute right-0 top-0 bottom-0 w-[6px] z-20 cursor-pointer"
-      @mouseenter="slideNext"
-    />
+    <button type="button" class="nav-arrow" :disabled="atEnd" aria-label="Следующие категории" @click="slide(1)">
+      <ChevronRight class="size-3.5" />
+    </button>
   </div>
 </template>
+
+<style scoped>
+.filter-scroll { scrollbar-width: none; scroll-behavior: smooth; }
+.filter-marker { pointer-events: none; transition: transform 280ms cubic-bezier(.34, 1.4, .64, 1), width 230ms ease, opacity 150ms ease; }
+.nav-arrow { display: grid; width: 25px; flex-shrink: 0; place-items: center; border-radius: 999px; }
+.nav-arrow:not(:disabled):hover { background: var(--menu-hover); }
+.nav-arrow:disabled { opacity: .25; }
+@media (prefers-reduced-motion: reduce) {
+  .filter-scroll { scroll-behavior: auto; }
+  .filter-marker { transition: none; }
+}
+</style>

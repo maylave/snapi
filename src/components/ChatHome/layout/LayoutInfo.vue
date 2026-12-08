@@ -76,7 +76,7 @@ const files = [
 /* Задаем базовую ширину для панели */
 .right-sidebar {
   width: 20rem; /* 80 в единицах Tailwind (320px) */
-  height: 100vh;
+  height: var(--snapi-viewport-height, 100vh);
 }
 
 /* Класс скрытия: сворачивает ширину в 0 */

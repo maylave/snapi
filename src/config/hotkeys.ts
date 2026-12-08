@@ -8,7 +8,9 @@ export type HotkeyAction =
   | "new_message"
   | "search"
   | "toggle_search"
-  | "toggle_search_quick";
+  | "toggle_search_quick"
+  | "network_search"
+  | "chat_attachments";
 
 export interface HotkeyBinding {
   action: HotkeyAction;
@@ -31,6 +33,8 @@ export const DEFAULT_HOTKEYS: HotkeyBinding[] = [
   { action: "close_modal", key: "Escape", label: "Закрыть модальное окно" },
   { action: "toggle_search", key: "f", shift: true, label: "Глобальный поиск" },
   { action: "toggle_search_quick", key: "k", ctrl: true, label: "Глобальный поиск (дополнительное сочетание)" },
+  { action: "network_search", key: "k", ctrl: true, shift: true, label: "Поиск по устройствам" },
+  { action: "chat_attachments", key: "i", alt: true, label: "Панель вложений чата" },
   { action: "new_message", key: "n", ctrl: true, label: "Перейти к полю нового сообщения" },
 ];
 

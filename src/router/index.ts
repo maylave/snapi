@@ -3,6 +3,8 @@ import HomeView from '../views/HomeView.vue'
 import startView from '@/views/startView.vue'
 import Notification from '@/views/Notification.vue'
 import PluginView from '@/views/PluginView.vue'
+import { hasVerifiedProfile } from "@/utils/profileSession";
+
 const router = createRouter({
 	history: createWebHashHistory(),
 	routes: [
@@ -32,7 +34,7 @@ const router = createRouter({
 
 // Защита маршрутов
 router.beforeEach((to, from, next) => {
-	const userName = localStorage.getItem('snapi_user_name')
+	const profileVerified = hasVerifiedProfile()
 
 	// Исключения: стартовый экран, окно уведомлений, установщик и плагины не требуют авторизации
 	if (
@@ -44,7 +46,7 @@ router.beforeEach((to, from, next) => {
 		return next()
 	}
 
-	if (to.meta.requiresAuth && !userName) {
+	if (to.meta.requiresAuth && !profileVerified) {
 		return next({ name: 'start' })
 	}
 

@@ -1,3 +1,4 @@
+import { profileStorageKey } from "@/utils/profileSession";
 import {useSettingsStore} from '@/stores/settings'
 import {restoreLastChat} from '@/config/settingsDefinitions'
 // src/stores/node.ts
@@ -15,7 +16,7 @@ export const useNodeStore = defineStore('node', () => {
 	// --- STATE ---
 	const nodes = ref<AppNode[]>(readHistoryCache<AppNode>('nodes'))
 	const activeChatId = ref<string>('')
-	let restoreChatId = useSettingsStore().get(restoreLastChat) ? localStorage.getItem('snapi.lastChat') : null
+	let restoreChatId = useSettingsStore().get(restoreLastChat) ? localStorage.getItem(profileStorageKey("snapi.lastChat")) : null
 	if (restoreChatId && nodes.value.some(node => node.id === restoreChatId && node.type === 'chat')) {
 		activeChatId.value = restoreChatId
 	}
@@ -84,8 +85,8 @@ export const useNodeStore = defineStore('node', () => {
 	const selectChat = async (chatId: string) => {
 		restoreChatId = null
 		activeChatId.value = chatId
-		if (chatId) localStorage.setItem("snapi.lastChat", chatId)
-		else localStorage.removeItem("snapi.lastChat")
+		if (chatId) localStorage.setItem(profileStorageKey("snapi.lastChat"), chatId)
+		else localStorage.removeItem(profileStorageKey("snapi.lastChat"))
 		chatSelection.value++
 		const node = nodes.value.find(n => n.id === chatId)
 		if (node?.metaDate.chat) {

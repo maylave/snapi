@@ -4,10 +4,13 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isIP } from "node:net";
 import { hostname } from "node:os";
+import { registerHistorySearch } from "./network/historySearch.js";
+import { invitePeerToGroups } from "./network/groupChats.js";
 import { peerAccess } from "./network/peerAccess.js";
 import { eq } from "drizzle-orm";
-import { Discovery, searchForDevices } from "./network/DeviceDiscoverer.js";
+import { Discovery, listNearbyDevices, searchForDevices } from "./network/DeviceDiscoverer.js";
 import { db, databasePath } from "./db/db.js";
+import { activeProfileId, assignLegacyName, prepareProfileSwitch, profileState } from "./db/profileSession.js";
 import { usersTable, nodes } from "./db/sqema.js";
 
 import {
@@ -50,7 +53,8 @@ export async function startApp() {
   const username = 'snapi-' + myDeviceId.replace(/-/g, '').slice(0, 12).toLowerCase();
   await db.insert(usersTable).values({ name: hostname(), accountId }).onConflictDoNothing();
   const [profile] = await db.select().from(usersTable).where(eq(usersTable.accountId, accountId));
-  let userName = profile?.name ?? hostname();
+  assignLegacyName(profile?.name ?? hostname());
+  const userName = profileState().profiles.find(item => item.id === activeProfileId)?.name ?? hostname();
 
   // Общий чат доступен при первом запуске и имеет одинаковый ID на устройствах.
   await db.insert(nodes).values({ id: "hello", type: "chat", name: "Общий чат" }).onConflictDoNothing();
@@ -91,6 +95,7 @@ export async function startApp() {
         activeDeviceSockets.get(id) !== ws) return;
     if (!historyRequested.has(ws)) {
       historyRequested.add(ws);
+      invitePeerToGroups(myDeviceId, id);
       requestDeviceHistory(id);
     }
     if (!endpoint) return;
@@ -126,11 +131,14 @@ export async function startApp() {
   reconnectTimer.unref();
 
   const peerIds = new WeakMap<object, string>();
+  const peerHostnames = new Map<string, string>();
+  const getDeviceHostname = (id: string) =>
+    peerHostnames.get(id) ?? listNearbyDevices().find(device => device.deviceId === id)?.hostname;
   onConnection(ws => {
     ws.on("close", () => {
       if (historyRequested.has(ws)) searchForDevices();
     });
-    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: userName, port: peerPort }));
+    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: userName, hostname: hostname(), port: peerPort }));
   });
   onTextMessage(async (ws, msg, address) => {
     try {
@@ -139,6 +147,8 @@ export async function startApp() {
             !/^[0-9a-f-]{36}$/i.test(msg.deviceId) || msg.deviceId === myDeviceId) return;
         const peerId = msg.deviceId;
         peerIds.set(ws, peerId);
+        const remoteHostname = typeof msg.hostname === "string" ? msg.hostname.trim().slice(0, 120) : "";
+        if (remoteHostname) peerHostnames.set(peerId, remoteHostname);
         const name = typeof msg.name === "string" ? msg.name.trim().slice(0, 120) : peerId;
         await db.insert(usersTable).values({ name: name || peerId, accountId: peerId }).onConflictDoNothing();
         const ip = address.replace(/^::ffff:/, "");
@@ -181,7 +191,7 @@ export async function startApp() {
       }
       if (!remoteTrust.has(ws) || !(await userController.isDeviceTrusted(peerId))) return;
       if (msg.type !== "MESSAGE_TYPING") recordPeerTraffic(ws);
-      await handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController);
+      await handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController, getDeviceHostname);
     } catch (error) {
       console.warn("[P2P] Не удалось обработать пакет:", error);
     }
@@ -213,30 +223,26 @@ export async function startApp() {
       }
     });
   }
-  listenForPeers(previousPort);
+  if (activeProfileId) listenForPeers(previousPort);
 
   // Регистрация хендлеров для UI
-  registerChatHandlers(chatController);
+  registerChatHandlers(chatController, userController, myDeviceId);
   registerMessageHandlers(messageController);
+  registerHistorySearch(userController);
   registerDeviceHandlers(userController, () => peerPort, onTrustChange, myDeviceId, async (id, peerId) => {
     const [profile] = await db.select().from(usersTable).where(eq(usersTable.accountId, peerId));
     const [node] = await db.insert(nodes).values({
       id, type: "chat", name: profile?.name || "Контакт " + peerId.slice(-6),
     }).onConflictDoNothing().returning();
     if (node) appServer.notifyChatCreated(node);
-  }, socket => peerIds.get(socket));
+  }, socket => peerIds.get(socket), getDeviceHostname);
   registerNotificationHandlers();
 
   // Отправка системного уведомления о запуске программы (один раз)
   notificationService.sendStartupNotification().catch(() => {});
 
   // Регистрация действия app:me для фронтенда
-  appServer.register("app:me", async (data?: { name?: string }) => {
-    const name = typeof data?.name === "string" ? data.name.trim().slice(0, 120) : "";
-    if (name && name !== userName) {
-      await db.update(usersTable).set({ name }).where(eq(usersTable.accountId, accountId));
-      userName = name;
-    }
+  appServer.register("app:me", async () => {
     return {
       deviceId: myDeviceId,
       accountId: accountId,
@@ -256,11 +262,24 @@ export async function startApp() {
     setTimeout(() => process.exit(0), 250);
     return { success: true };
   });
-  appServer.register("app:restart-backend", async () => {
+  appServer.register("profile:list", async () => profileState());
+  appServer.register("profile:switch", async (data) => {
+    const next = prepareProfileSwitch(data ?? {});
+    if (next.activeId !== activeProfileId) await restartBackend(next.commit);
+    return { activeId: next.activeId };
+  });
+
+  async function restartBackend(commit?: () => void) {
     if (process.env.SNAPI_EMBEDDED_ANDROID === "1") {
-      throw new Error("Перезапуск встроенного сервера управляется Android.");
+      if (!commit) throw new Error("Перезапуск встроенного сервера управляется Android.");
+      if (restarting) throw new Error("Сервер уже меняет состояние.");
+      commit();
+      restarting = true;
+      // The service lives in its own START_STICKY process.
+      setTimeout(() => process.kill(process.pid, "SIGKILL"), 250);
+      return;
     }
-    if (restarting) return { success: true };
+    if (restarting) throw new Error("Сервер уже меняет состояние.");
     restarting = true;
 
     const restartScript = `
@@ -293,12 +312,16 @@ export async function startApp() {
         launcher.once("spawn", resolve);
         launcher.once("error", reject);
       });
+      commit?.();
       launcher.unref();
     } catch (error) {
       restarting = false;
       throw error;
     }
     setTimeout(() => process.exit(0), 250);
+  }
+  appServer.register("app:restart-backend", async () => {
+    await restartBackend();
     return { success: true };
   });
 

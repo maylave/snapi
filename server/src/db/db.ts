@@ -3,37 +3,13 @@ import Database from 'better-sqlite3'
 import path from 'node:path'
 import fs from 'node:fs'
 
-function getDatabasePath(): string {
-  const baseDir = process.env.APPDATA || 
-    (process.platform === 'darwin'
-      ? path.join(process.env.HOME || '', 'Library/Application Support')
-      : path.join(process.env.HOME || '', '.config'));
-  
-  const snapiDir = path.join(baseDir, 'Snapi');
-  if (!fs.existsSync(snapiDir)) {
-    fs.mkdirSync(snapiDir, { recursive: true });
-  }
+import { activeProfileId, originalDb, profileDataDir } from './profileSession.js'
 
-  const dbPath = path.join(snapiDir, 'local.db');
-
-  // Если БД в APPDATA еще нет, но рядом есть локальный local.db, копируем его
-  if (!fs.existsSync(dbPath)) {
-    const localFallback = path.join(process.cwd(), 'local.db');
-    if (fs.existsSync(localFallback)) {
-      try {
-        fs.copyFileSync(localFallback, dbPath);
-        console.log(`[DB] Скопирована исходная база из ${localFallback} в ${dbPath}`);
-      } catch (e) {
-        console.warn(`[DB] Не удалось скопировать локальную базу:`, e);
-      }
-    }
-  }
-
-  console.log(`[DB] База данных: ${dbPath}`);
-  return dbPath;
+fs.mkdirSync(profileDataDir, { recursive: true })
+export const databasePath = path.join(profileDataDir, 'local.db')
+if (activeProfileId === 'legacy' && !fs.existsSync(databasePath) && fs.existsSync(originalDb)) {
+  fs.copyFileSync(originalDb, databasePath)
 }
-
-export const databasePath = getDatabasePath()
 const sqlite = new Database(databasePath)
 
 // Автоматическая инициализация таблиц при первом старте
@@ -51,6 +27,12 @@ CREATE TABLE IF NOT EXISTS nodes (
 	name TEXT NOT NULL,
 	metadata TEXT,
 	CONSTRAINT fk_nodes_parent_id_nodes_id_fk FOREIGN KEY (parent_id) REFERENCES nodes(id)
+);
+
+CREATE TABLE IF NOT EXISTS group_chats (
+  chat_id TEXT PRIMARY KEY NOT NULL,
+  owner TEXT NOT NULL,
+  peers TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS messages (

@@ -55,6 +55,18 @@ export const securitySettings: SettingDefinition[] = [
     visible: () => useAppLockStore().enabled,
   },
   {
+    id: "security_pin_protection",
+    label: "Лимит попыток PIN",
+    description: "Временно блокирует ввод после неверных попыток. По умолчанию 5 попыток и ожидание 30 секунд.",
+    type: "toggle",
+    defaultValue: true,
+    category: "security",
+    group: "Блокировка приложения",
+    statusComponent: AppLockSettings,
+    statusProps: { control: "protection" },
+    visible: () => useAppLockStore().enabled,
+  },
+  {
     id: "security_biometrics",
     label: "Биометрия",
     description: "Использует системную проверку устройства. PIN остаётся доступен для входа.",

@@ -254,7 +254,7 @@ watch(
 <style scoped>
 @media (max-width: 767px) {
 	.home {
-		height: 100dvh;
+		height: var(--snapi-viewport-height, 100dvh);
 		padding-top: env(safe-area-inset-top);
 	}
 	.home {

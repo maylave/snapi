@@ -94,7 +94,7 @@ export const useMessagesStore = defineStore('messages', () => {
 	let mePromise: Promise<void> | null = null
 	const ensureMe = () =>
 		(mePromise ??= api
-			.request('app:me', { name: localStorage.getItem('snapi_user_name') ?? undefined })
+			.request('app:me')
 			.then(me => {
 				myDeviceId.value = me.deviceId
 			})
@@ -191,6 +191,18 @@ export const useMessagesStore = defineStore('messages', () => {
 		} catch (error) {
 			console.warn('[History] Could not refresh chat', error)
 		}
+	}
+
+	const loadLinkedMessage = async (chatId: string, messageId: string) => {
+		if (api.status.value !== 'open') {
+			return messages.value.some(message => message.id === messageId && message.chatId === chatId)
+		}
+		await ensureMe()
+		const row = await api.request('message:get', { chatId, messageId })
+		if (!row) return false
+		cachedIds.delete(messageId)
+		upsert([toMessage(row)])
+		return true
 	}
 
 	const loadAllChatsMessages = async () => {
@@ -440,6 +452,7 @@ export const useMessagesStore = defineStore('messages', () => {
 		saveEditedMessage,
 		init,
 		loadMessages,
+		loadLinkedMessage,
 		loadOlder,
 		loadAllChatsMessages,
 		sendFromEditor,

@@ -9,6 +9,12 @@ export function registerMessageHandlers(messageController: MessageController) {
     return await messageController.loadMessagesChunk(chatId, limit, offset);
   });
 
+  appServer.register("message:get", async data => {
+    if (typeof data?.chatId !== "string" || typeof data?.messageId !== "string" ||
+        !/^[A-Za-z0-9_-]+-\d+$/.test(data.messageId) || data.messageId.length > 160) return null;
+    return messageController.getMessageInChat(data.chatId, data.messageId);
+  });
+
   appServer.register("message:typing", async (data) => {
     if (!data || typeof data.chatId !== "string" || !data.chatId || typeof data.typing !== "boolean") {
       throw new Error("Неверное состояние набора сообщения");

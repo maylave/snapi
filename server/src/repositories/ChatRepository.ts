@@ -1,5 +1,5 @@
 import { db } from "../db/db.js";
-import { messages, nodes } from "../db/sqema.js";
+import { groupChats, messages, nodes } from "../db/sqema.js";
 import { and, eq, max } from "drizzle-orm";
 
 type NodeUpdate = Partial<typeof nodes.$inferInsert>;
@@ -43,6 +43,7 @@ export class ChatDbService {
       // Очищаем сообщения, привязанные к этому узлу
       await db.delete(messages).where(eq(messages.nodeId, nodeId));
       // Удаляем сам узел
+      await db.delete(groupChats).where(eq(groupChats.chatId, nodeId));
       await db.delete(nodes).where(eq(nodes.id, nodeId));
     }
   }

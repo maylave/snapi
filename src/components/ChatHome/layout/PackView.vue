@@ -4,6 +4,9 @@ import {compileWorkspace} from "@/types/compileWorkspace";
 import {accessDeviceStorage} from "@/services/plugins/deviceStorage";
 import {pluginState,type Pack} from "@/services/plugins/packs";
 import type {AppNode} from "@/types/chat";
+import { attachmentTypes, requestedAttachmentFilter, type AttachmentKind } from "../right-sidebar/attachmentTypes";
+import { useAppStore } from "@/stores/appLayout";
+import { useModalStore } from "@/stores/appModal";
 import {useNodeStore} from "@/stores/node";
 import {api} from "@/api/client";
 import { enabled } from "@/services/plugins/catalog";
@@ -11,6 +14,8 @@ import { sendPackNotification } from "@/services/plugins/notifications";
 const props=defineProps<{chat:AppNode; pack:Pack}>();
 const emit=defineEmits<{close:[]}>();
 const store=useNodeStore();
+const app = useAppStore();
+const modal = useModalStore();
 const frame=ref<HTMLIFrameElement>();
 const documentText=ref("");
 const error=ref("");
@@ -41,6 +46,23 @@ async function flush(key:string){
 function receive(event:MessageEvent){
   const target=frame.value?.contentWindow;
   if (!target || event.source !== target) return;
+  if (event.data?.type === "snapi-navigation") {
+    const { id, action, value } = event.data;
+    if (typeof id !== "string" || !enabled(props.pack)) return;
+    let opened = false;
+    if (action === "search" && (value === undefined || typeof value === "string")) {
+      modal.open("global-search", { network: false, query: typeof value === "string" ? value.slice(0, 200) : "" });
+      opened = true;
+    } else if (action === "attachments" && (value === undefined || value === "all" ||
+        attachmentTypes.some(([kind]) => kind === value))) {
+      requestedAttachmentFilter.value = { kind: (value ?? "all") as AttachmentKind | "all" };
+      app.setRightSidebar(true);
+      opened = true;
+    }
+    target.postMessage({ type: "snapi-navigation-result", id, value: opened }, "*");
+    if (opened && props.pack.fullscreen) emit("close");
+    return;
+  }
   if (event.data?.type === "snapi-notification") {
     const { id, key, value } = event.data;
     const respond = (result: { value?: boolean; error?: string }) =>

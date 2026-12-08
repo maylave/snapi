@@ -3,13 +3,15 @@
 
 <script setup lang="ts">
 import PeerIndicator from "../layout/PeerIndicator.vue";
-import { ref, computed, onBeforeUnmount } from "vue";
+import { ref, computed, onBeforeUnmount, watch } from "vue";
 import { ArrowLeft, Search, X } from "lucide-vue-next";
 
 import { useAppStore } from "@/stores/appLayout";
 import { useNodeStore } from "@/stores/node";
 import { useModalStore } from "@/stores/appModal";
 
+import type { useRoomSearch } from "./useRoomSearch";
+import type { HistorySearchHit } from "@/api/protocol";
 import UiNodeAvatar from "@/components/ui/UiNodeAvatar.vue";
 
 // ========================================
@@ -18,6 +20,7 @@ import UiNodeAvatar from "@/components/ui/UiNodeAvatar.vue";
 
 interface Props {
   title?: string;
+  search: ReturnType<typeof useRoomSearch>;
 }
 
 const props = defineProps<Props>();
@@ -104,7 +107,10 @@ const displayTitle = computed(
 // SEARCH
 // ========================================
 
-const searchQuery = ref("");
+const {
+  query: searchQuery, term: searchTerm, hits: searchHits,
+  selected: selectedHit, move: moveSearch, open: openSearchHit,
+} = props.search;
 const isSearchFocused = ref(false);
 const searchInput = ref<HTMLInputElement | null>(null);
 
@@ -118,19 +124,30 @@ const activateSearch = (): void => {
   searchInput.value?.focus();
 };
 
-const handleSearch = (): void => {
-  console.log("Search query:", searchQuery.value);
-};
+function handleSearchFocusOut(event: FocusEvent) {
+  const section = event.currentTarget as HTMLElement;
+  if (!(event.relatedTarget instanceof Node) || !section.contains(event.relatedTarget)) {
+    isSearchFocused.value = false;
+  }
+}
+
+async function chooseSearchHit(hit?: HistorySearchHit) {
+  if (await openSearchHit(hit)) closeSearch();
+}
+
+watch(selectedHit, index => {
+  document.getElementById("room-search-hit-" + index)?.scrollIntoView({ block: "nearest" });
+}, { flush: "post" });
 
 const clearSearch = (): void => {
   searchQuery.value = "";
-  handleSearch();
+
   searchInput.value?.focus();
 };
 
 const closeSearch = (): void => {
   searchQuery.value = "";
-  handleSearch();
+
   searchInput.value?.blur();
   isSearchFocused.value = false;
 };
@@ -259,7 +276,7 @@ const iconClass = `
       </h3>
 
       <!-- SEARCH -->
-
+      <div class="relative min-w-0 shrink-0" @focusin="isSearchFocused = true" @focusout="handleSearchFocusOut">
       <div
         :class="[
           glassClass,
@@ -332,6 +349,11 @@ const iconClass = `
           placeholder="Поиск по чату..."
           aria-label="Поиск по чату"
           autocomplete="off"
+          role="combobox"
+          aria-autocomplete="list"
+          aria-controls="room-search-results"
+          :aria-expanded="!!searchTerm"
+          :aria-activedescendant="isSearchFocused && searchHits.length ? 'room-search-hit-' + selectedHit : undefined"
           class="
             w-0 min-w-0
             border-0 bg-transparent p-0
@@ -347,9 +369,9 @@ const iconClass = `
               ? 'flex-1 opacity-100 delay-75'
               : 'pointer-events-none opacity-0'
           "
-          @input="handleSearch"
-          @focus="isSearchFocused = true"
-          @blur="isSearchFocused = false"
+          @keydown.down.prevent="moveSearch(1)"
+          @keydown.up.prevent="moveSearch(-1)"
+          @keydown.enter.prevent="chooseSearchHit()"
           @keydown.esc.stop="closeSearch"
         />
 
@@ -376,6 +398,8 @@ const iconClass = `
         >
           <X :size="16" />
         </button>
+
+      </div>
 
       </div>
 

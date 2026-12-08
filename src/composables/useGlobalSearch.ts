@@ -20,6 +20,11 @@ import {
 	BookOpen,
 	Layers
 } from 'lucide-vue-next'
+import { api } from '@/api/client'
+import type { DeviceInfo, HistorySearchHit } from '@/api/protocol'
+import { openChatLink } from '@/composables/useChatLinks'
+import { profileStorageKey } from '@/utils/profileSession'
+import { useDeviceNamesStore } from '@/stores/deviceNames'
 import { useNodeStore } from '@/stores/node'
 import { useMessagesStore } from '@/stores/messages'
 import { useModalStore } from '@/stores/appModal'
@@ -148,6 +153,7 @@ export function highlightText(
 }
 
 export function useGlobalSearch() {
+	const deviceNames = useDeviceNamesStore()
 	const nodeStore = useNodeStore()
 	const messagesStore = useMessagesStore()
 	const modalStore = useModalStore()
@@ -158,6 +164,36 @@ export function useGlobalSearch() {
 
 	// Реактивное состояние
 	const query = ref('')
+	const historySource = ref<'local' | 'network' | 'both'>('local')
+	const historyKind = ref('all')
+	const historyChat = ref('')
+	const historyDevice = ref('')
+	const historyAfter = ref('')
+	const historyBefore = ref('')
+	const historyDevices = ref<DeviceInfo[]>([])
+	const historyHits = ref<HistorySearchHit[]>([])
+	const historyLoading = ref(false)
+	const historyError = ref('')
+	const selectedHit = ref<HistorySearchHit>()
+	const hitError = ref('')
+	const historyChats = computed(() => nodeStore.nodes.filter(node => node.type === 'chat'))
+
+	async function loadHistoryDevices() {
+		try {
+			historyDevices.value = (await api.request('device:list')).filter(device => device.status === 'trusted' && device.connected === true)
+			for (const device of historyDevices.value) deviceNames.remember(device.deviceId, device.hostname)
+		} catch { historyDevices.value = [] }
+	}
+
+	async function openHistoryHit(hit: HistorySearchHit) {
+		hitError.value = ''
+		try {
+			await openChatLink({ chatId: hit.chatId, ...(hit.kind === 'chat' ? {} : { messageId: hit.id }) })
+			modalStore.close('global-search')
+		} catch (error) {
+			hitError.value = error instanceof Error ? error.message : 'Не удалось открыть сообщение.'
+		}
+	}
 	const manualScope = ref<SearchScope>('all')
 	const isSearching = ref(false)
 	const selectedIndex = ref(0)
@@ -180,7 +216,7 @@ export function useGlobalSearch() {
 
 	// Загрузка недавних запросов
 	try {
-		const saved = localStorage.getItem(RECENT_SEARCHES_STORAGE_KEY)
+		const saved = localStorage.getItem(profileStorageKey(RECENT_SEARCHES_STORAGE_KEY))
 		if (saved) {
 			recentSearches.value = JSON.parse(saved)
 		} else {
@@ -193,7 +229,7 @@ export function useGlobalSearch() {
 	const saveRecentSearches = () => {
 		try {
 			localStorage.setItem(
-				RECENT_SEARCHES_STORAGE_KEY,
+				profileStorageKey(RECENT_SEARCHES_STORAGE_KEY),
 				JSON.stringify(recentSearches.value.slice(0, 10))
 			)
 		} catch {}
@@ -374,7 +410,7 @@ export function useGlobalSearch() {
 					}
 				}
 
-				const senderName = msg.isOwn ? 'Вы' : msg.sender || 'Собеседник'
+				const senderName = msg.isOwn ? 'Вы' : deviceNames.label(msg.sender)
 
 				matches.push({
 					id: `msg-${msg.id}`,
@@ -857,6 +893,20 @@ export function useGlobalSearch() {
 	// Сгруппированные результаты по категориям
 	const groupedResults = computed<SearchCategoryGroup[]>(() => {
 		const groups: SearchCategoryGroup[] = []
+		if (historyHits.value.length) {
+			const items = historyHits.value.map(hit => ({
+				id: ['history', hit.deviceId ?? 'local', hit.chatId, hit.id].join('/'),
+				type: 'message' as const,
+				title: hit.chatName,
+				subtitle: hit.preview,
+				icon: hit.kind === 'chat' ? MessageSquare : Quote,
+				badge: hit.deviceId ? deviceNames.label(hit.deviceId) : 'Это устройство',
+				action: () => { selectedHit.value = hit; hitError.value = '' },
+			}))
+			groups.push({ type: 'message', category: 'История чатов', items })
+		}
+		if (historySource.value === 'network' || historyChat.value || historyKind.value !== 'all' ||
+			historyAfter.value || historyBefore.value) return groups
 		const scope = activeScope.value
 
 		if (scope === 'all' || scope === 'chat') {
@@ -963,6 +1013,40 @@ export function useGlobalSearch() {
 	})
 
 	// Плоский список для стрелочной навигации
+	const searchableKinds: Partial<Record<SearchScope, string>> = {
+		all: 'all', chat: 'chat', message: 'text', photo: 'image', video: 'video', file: 'file', code: 'code',
+	}
+	const historyActive = computed(() => api.status.value === 'open' && cleanTerm.value.length >= 2 &&
+		!!searchableKinds[activeScope.value] && !query.value.trim().startsWith('@'))
+	watch([cleanTerm, activeScope, historySource, historyKind, historyChat, historyDevice,
+		historyAfter, historyBefore, historyActive], (_, __, onCleanup) => {
+		historyHits.value = []
+		historyError.value = ''
+		selectedHit.value = undefined
+		historyLoading.value = historyActive.value
+		if (!historyActive.value) return
+		let current = true
+		const timer = setTimeout(async () => {
+			try {
+				const after = historyAfter.value ? new Date(historyAfter.value + 'T00:00:00').getTime() : undefined
+				const end = historyBefore.value ? new Date(historyBefore.value + 'T00:00:00') : undefined
+				if (end) end.setDate(end.getDate() + 1)
+				const hits = await api.request('history:search', {
+					term: cleanTerm.value.slice(0, 200),
+					kind: historyKind.value === 'all' ? searchableKinds[activeScope.value] ?? 'all' : historyKind.value,
+					scope: historySource.value, chatId: historyChat.value || undefined,
+					deviceId: historyDevice.value || undefined, after, before: end?.getTime(),
+				})
+				if (current) historyHits.value = hits
+			} catch {
+				if (current) historyError.value = 'Не удалось получить результаты из истории чатов.'
+			} finally {
+				if (current) historyLoading.value = false
+			}
+		}, 350)
+		onCleanup(() => { current = false; clearTimeout(timer) })
+	}, { immediate: true })
+
 	const flatResults = computed<SearchResultItem[]>(() => {
 		return groupedResults.value.flatMap(g => g.items)
 	})
@@ -1011,6 +1095,8 @@ export function useGlobalSearch() {
 	return {
 		query,
 		manualScope,
+		historySource, historyKind, historyChat, historyDevice, historyAfter, historyBefore,
+		historyDevices, historyChats, historyLoading, historyError, selectedHit, hitError, loadHistoryDevices, openHistoryHit,
 		activeScope,
 		cleanTerm,
 		isSearching,

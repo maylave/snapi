@@ -123,7 +123,7 @@ watch(
 }
 .mobile-category,.mobile-close{display:none}
 @media(max-width:767px){
-.settings-overlay{padding:0}.settings-sheet{height:100dvh;border-radius:0;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom);background:var(--color-surface-container)!important}
+.settings-overlay{padding:0}.settings-sheet{height:var(--snapi-viewport-height, 100dvh);border-radius:0;padding-block:env(safe-area-inset-top) env(safe-area-inset-bottom);background:var(--color-surface-container)!important}
 .settings-heading{display:flex;align-items:center;justify-content:space-between;padding:8px 16px}
 .mobile-close{display:block;width:44px;height:44px;font-size:24px;color:var(--color-on-surface)}
 .settings-body{flex-direction:column;padding:0 8px 76px;gap:8px}.settings-body aside{width:100%}

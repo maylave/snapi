@@ -2,6 +2,8 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { databasePath } from "../db/db.js";
 
+import { groupAllowsPeer, isGroupChat } from "./groupChats.js";
+
 export type PeerAccess = { mode: "none" | "all" | "chat"; chatId?: string; expiresAt?: number };
 const file = path.join(path.dirname(databasePath), "peer-access.json");
 const policies = new Map<string, PeerAccess>();
@@ -30,6 +32,7 @@ export function setPeerAccess(deviceId: string, policy: PeerAccess) {
 }
 
 export function peerCanAccessChat(deviceId: string, chatId: unknown) {
+  if (isGroupChat(chatId)) return groupAllowsPeer(chatId, deviceId);
   const policy = peerAccess(deviceId);
   return typeof chatId === "string" && (policy.mode === "all" || (policy.mode === "chat" && policy.chatId === chatId));
 }

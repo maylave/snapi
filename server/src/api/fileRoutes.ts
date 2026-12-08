@@ -7,7 +7,15 @@ import { pipeline } from "node:stream/promises";
 import type { ServerResponse } from "node:http";
 import type { HttpRoute } from "./wsServer.js";
 
-export const FILES_DIR = path.resolve("data/files");
+import { activeProfileId, profileDataDir } from "../db/profileSession.js";
+
+export const LEGACY_UPLOADS_DIR = activeProfileId === "legacy"
+  ? path.resolve("uploads")
+  : path.join(profileDataDir, "uploads");
+
+export const FILES_DIR = activeProfileId === "legacy"
+  ? path.resolve("data/files")
+  : path.join(profileDataDir, "data", "files");
 const liveFiles = new Map<string, { data: Buffer; name: string; mime: string; size: number }>();
 const liveFileBudget = 128 * 1024 * 1024;
 let liveBytes = 0;
@@ -68,7 +76,7 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
       const inline = !url.searchParams.has("download") && INLINE_TYPES.test(meta.mime);
       res.writeHead(200, {
         "Content-Type": meta.mime,
-        ...(live ? { "Cache-Control": "no-store" } : {}),
+        "Cache-Control": "no-store",
         "Content-Length": meta.size,
         "X-Content-Type-Options": "nosniff",
         // Всё, кроме медиа, только скачивается — загруженный HTML не исполнится

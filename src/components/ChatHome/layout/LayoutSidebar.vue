@@ -58,7 +58,7 @@ const searchQuery = ref("");
       <!-- Список чатов: flex-колонка, чтобы ChatList занял всю высоту -->
       <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
         <PluginShortcuts :query="searchQuery"/>
-        <ChatList />
+        <ChatList :query="searchQuery" />
       </div>
       
     </div>

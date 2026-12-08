@@ -1,3 +1,4 @@
+import { isGroupChat } from "../network/groupChats.js";
 import { peerAccess } from "../network/peerAccess.js";
 // back/src/controllers/ChatController.ts
 import { ChatDbService } from "../repositories/ChatRepository.js";
@@ -150,6 +151,8 @@ export class ChatController {
   }
 
   private async broadcastEvent(action: NodeAction, data: any) {
+    if (isGroupChat(data.node?.id ?? data.id)) return;
+    if (isGroupChat(data.newParentId)) return;
     const payloadObject = {
       action,
       data,

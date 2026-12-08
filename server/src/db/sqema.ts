@@ -45,6 +45,12 @@ export const nodes = sqliteTable("nodes", {
   metadata: text("metadata", { mode: "json" }),
 });
 
+export const groupChats = sqliteTable("group_chats", {
+  chatId: text("chat_id").primaryKey().notNull(),
+  owner: text("owner").notNull(),
+  peers: text("peers", { mode: "json" }).$type<string[]>().notNull(),
+});
+
 export const messages = sqliteTable(
   "messages",
   {

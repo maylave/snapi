@@ -1,3 +1,4 @@
+import { groupFor, isGroupChat } from "../network/groupChats.js";
 import { isChatAllowedForSync } from "../api/deviceHandlers.js";
 import { retainedContent } from "../services/localRetention.js";
 import { peerAccess, peerCanAccessChat } from "../network/peerAccess.js";
@@ -9,6 +10,7 @@ import { UserController } from "./UserController.js";
 import { appServer } from "../api/AppServer.js";
 import { notificationService } from "../services/NotificationService.js";
 
+import { LEGACY_UPLOADS_DIR } from "../api/fileRoutes.js";
 import { FileManager } from "../network/FileManager.js";
 import { sendTextToDevice, activeDeviceSockets } from "../network/NetworkManager.js";
 
@@ -88,7 +90,7 @@ export class MessageController {
     try {
       for (const device of await this.userController.getAllTrustedDevices()) {
         const socket = activeDeviceSockets.get(device.deviceId);
-        if (socket && peerAccess(device.deviceId).mode === "all" && peerCanAccessChat(device.deviceId, updatedMessage.chatId)) {
+        if (socket && !isGroupChat(updatedMessage.chatId) && peerAccess(device.deviceId).mode === "all" && peerCanAccessChat(device.deviceId, updatedMessage.chatId)) {
           FileManager.sendMessageFiles(socket, newContent, updatedMessage.chatId);
         }
       }
@@ -105,6 +107,11 @@ export class MessageController {
 
     await this.broadcastMessageEvent("DELETE_MESSAGE", { messageId, chatId });
     appServer.notify("message:deleted", { messageId, chatId });
+  }
+
+  async getMessageInChat(chatId: string, messageId: string) {
+    const message = await this.messageRepo.getMessageById(messageId);
+    return message?.chatId === chatId ? message : null;
   }
 
   async loadMessagesChunk(
@@ -152,6 +159,17 @@ export class MessageController {
             if (complete && !saved) break;
             appServer.notifyNewMessage(data.message.chatId, { ...data.message, transient: !complete });
           }
+          if (!data.history && isGroupChat(data.message.chatId)) {
+            const group = groupFor(data.message.chatId);
+            if (group?.owner === this.myDeviceId && data.message.senderId === packet.senderDeviceId) {
+              for (const peer of await this.userController.getAllTrustedDevices()) {
+                if (peer.deviceId === packet.senderDeviceId || !group.peers.includes(peer.deviceId)) continue;
+                const socket = activeDeviceSockets.get(peer.deviceId);
+                if (socket) FileManager.sendMessageFiles(socket, data.message.content, data.message.chatId);
+                sendTextToDevice(peer.deviceId, packet);
+              }
+            }
+          }
           if (!data.history && (process.platform === "win32" || process.env.SNAPI_ANDROID_NOTIFICATION_TOKEN)) {
             const preview = data.message.content?.blocks?.find((block:any)=>block.type==="text")?.text;
             void notificationService.send({type:"message",title:"Новое сообщение в Snapi",body:typeof preview==="string" ? preview.slice(0,180) : "Получено вложение"}).catch(()=>{});
@@ -162,7 +180,9 @@ export class MessageController {
           // Теперь ожидается поле content вместо text
           {
             const { content, complete } = retainedContent(data.message.content);
-            if (content && await this.messageRepo.getMessageById(data.message.id)) {
+            const stored = await this.messageRepo.getMessageById(data.message.id);
+            if (isGroupChat(stored?.chatId)) break;
+            if (content && stored) {
               await this.messageRepo.updateMessage(data.message.id, content);
             }
             if (!complete) break;
@@ -174,6 +194,7 @@ export class MessageController {
           break;
 
         case "DELETE_MESSAGE":
+          if (isGroupChat((await this.messageRepo.getMessageById(data.messageId))?.chatId)) break;
           await this.messageRepo.deleteMessage(data.messageId);
           appServer.notify("message:deleted", {
             messageId: data.messageId,
@@ -200,6 +221,8 @@ export class MessageController {
   // ==========================================
 
   private async broadcastMessageEvent(action: MessageAction, data: any) {
+    const chatId = data.message?.chatId ?? data.chatId;
+    if (isGroupChat(chatId) && action !== "NEW_MESSAGE") return;
     const packet: MessageNetworkPacket = {
       type: "MESSAGE_SYNC",
       senderDeviceId: this.myDeviceId,
@@ -231,7 +254,7 @@ export class MessageController {
 
   async getFileForDownload(filePath: string) {
     // Разворачиваем полный путь к файлу в папке uploads
-    const absolutePath = path.resolve(process.cwd(), "uploads", filePath);
+    const absolutePath = path.resolve(LEGACY_UPLOADS_DIR, filePath);
 
     if (!fs.existsSync(absolutePath)) {
       throw new Error(`Файл не найден на диске: ${filePath}`);

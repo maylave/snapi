@@ -2,6 +2,10 @@ import type { SettingDefinition, SettingRange } from '@/types/settings'
 import { G, color } from '../shared'
 
 export const colorsSettings: SettingDefinition[] = [
+	color('chat_panel_background', 'Правая панель чата', 'Фон панели', '--chat-panel-bg-custom', '#122131'),
+	color('chat_panel_text', 'Правая панель чата', 'Текст панели', '--chat-panel-text-custom', '#d4e4fa'),
+	color('chat_panel_accent', 'Правая панель чата', 'Акцент панели', '--chat-panel-accent-custom', '#4ea8ff'),
+	color('chat_panel_accent_text', 'Правая панель чата', 'Текст активной вкладки', '--chat-panel-accent-text-custom', '#111827'),
 	color(
 		'accent_color',
 		G.colors,

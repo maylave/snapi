@@ -1,0 +1,6 @@
+{
+  "identifier": "interface-scale",
+  "description": "Set the display scale for the main Snapi webview",
+  "windows": ["main"],
+  "permissions": ["core:webview:allow-set-webview-zoom"]
+}

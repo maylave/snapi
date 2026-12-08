@@ -42,7 +42,7 @@ export const notificationsSettings: SettingDefinition[] = [
 		id: 'notifications_messages',
 		label: 'Входящие сообщения',
 		description:
-			'Показывать уведомления при поступлении новых сообщений от собеседников',
+			'Показывать уведомления при поступлении новых сообщений с других устройств',
 		type: 'toggle',
 		component: UiToggle,
 		defaultValue: true,

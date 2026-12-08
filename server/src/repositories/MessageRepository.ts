@@ -1,6 +1,6 @@
 import { db } from "../db/db.js";
 import { messages } from "../db/sqema.js";
-import { and, eq, max } from "drizzle-orm";
+import { and, eq, max, sql } from "drizzle-orm";
 
 function mapMessageV2(row: any) {
   if (!row) return null;
@@ -31,6 +31,19 @@ function parseMessageId(fullId: string) {
     deviceId: idStr.substring(0, lastDashIndex),
     midNum: Number(idStr.substring(lastDashIndex + 1)),
   };
+}
+
+export function chatsReferencingFile(fileId: string): string[] {
+  return db.selectDistinct({ chatId: messages.nodeId }).from(messages)
+    .where(sql`exists (
+      select 1 from json_each(
+        case when json_type(${messages.content}) = 'text'
+          then json_extract(${messages.content}, '$') else ${messages.content} end,
+        '$.blocks'
+      ) as block
+      where block.type = 'object'
+        and json_extract(case when block.type = 'object' then block.value end, '$.fileId') = ${fileId}
+    )`).all().map(row => row.chatId);
 }
 
 export class MessageDbService {

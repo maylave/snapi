@@ -1,12 +1,26 @@
 <!-- src/components/ChatHome/message/blocks/TextBlock.vue -->
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref } from "vue";
 import type { TextContent } from "@/types/message";
+import { splitChatLinks, type ChatLink } from "@/utils/chatLinks";
+import { openChatLink } from "@/composables/useChatLinks";
 import ColorBlock from "./ColorBlock.vue";
 
 const props = defineProps<{
   block: TextContent;
 }>();
+
+const segments = computed(() => splitChatLinks(props.block.text));
+const linkError = ref("");
+
+async function followLink(target: ChatLink) {
+  linkError.value = "";
+  try {
+    await openChatLink(target);
+  } catch (reason) {
+    linkError.value = reason instanceof Error ? reason.message : "Не удалось открыть ссылку.";
+  }
+}
 
 const COLOR_REGEX =
   /#(?:[0-9a-fA-F]{3,4}){1,2}\b|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)/gi;
@@ -62,8 +76,15 @@ const alignClasses = computed(() => {
       class="whitespace-pre-wrap break-words"
       :class="[variantClasses, alignClasses]"
     >
-      {{ block.text }}
+      <template v-for="(segment, index) in segments" :key="index"><a
+        v-if="segment.target"
+        :href="segment.text"
+        class="font-medium underline underline-offset-2"
+        @click.stop.prevent="followLink(segment.target)"
+      >{{ segment.target.messageId ? "Перейти к сообщению" : "Открыть чат Snapi" }}</a><template v-else>{{ segment.text }}</template></template>
     </p>
+
+    <p v-if="linkError" role="status" class="text-xs">{{ linkError }}</p>
 
     <!-- Если в обычном тексте упомянут цвет, показываем компактную палитру снизу -->
     <div v-if="extractedColors.length > 0" class="pt-1">

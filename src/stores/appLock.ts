@@ -6,7 +6,9 @@ import { invoke, isTauri } from "@tauri-apps/api/core";
 const usesWindowsHello = /Windows/i.test(navigator.userAgent);
 
 const STORAGE_KEY = "snapi.appLock.v1";
-const RETRY_DELAY = 30_000;
+export const pinAttemptLimits = [3, 5, 8, 10] as const;
+export const pinRetryDelays = [15, 30, 60, 120, 300] as const;
+const defaultProtection = { enabled: true, limit: 5, delay: 30 };
 const PIN_FORMAT = /^\d{4,8}$/;
 export const lockDelays = [0, 1, 5, 15, 30, 60] as const;
 type LockDelay = (typeof lockDelays)[number];
@@ -17,6 +19,7 @@ interface LockConfig {
   digest: number[];
   timeout: LockDelay;
   biometric: boolean;
+  protection?: typeof defaultProtection;
   attempts: number;
   retryAfter: number;
 }
@@ -53,6 +56,8 @@ export const useAppLockStore = defineStore("app-lock", () => {
   });
   const timeout = computed(() => config.value?.timeout ?? 5);
   const biometric = computed(() => config.value?.biometric ?? false);
+  const protection = computed(() => config.value?.protection ?? defaultProtection);
+  const retryAfter = computed(() => protection.value.enabled ? (config.value?.retryAfter ?? 0) : 0);
   const busy = ref(false);
 
   function save(next: LockConfig | null) {
@@ -68,16 +73,26 @@ export const useAppLockStore = defineStore("app-lock", () => {
   async function checkPin(pin: string) {
     const current = config.value;
     if (!current) throw new Error("PIN-код ещё не настроен.");
-    if (current.retryAfter > Date.now()) {
-      throw new Error("Слишком много попыток. Повторите через 30 секунд.");
+    const remaining = Math.ceil((retryAfter.value - Date.now()) / 1000);
+    if (remaining > 0) {
+      throw new Error("Слишком много попыток. Повторите через " + remaining + " сек.");
     }
     const candidate = await derivePin(pin, Uint8Array.from(current.salt));
     let difference = 0;
     for (const [index, byte] of candidate.entries()) difference |= byte ^ (current.digest[index] ?? 0);
     if (difference) {
-      const attempts = current.attempts + 1;
-      save({ ...current, attempts: attempts % 5, retryAfter: attempts === 5 ? Date.now() + RETRY_DELAY : 0 });
-      throw new Error(attempts === 5 ? "Слишком много попыток. Повторите через 30 секунд." : "Неверный PIN-код.");
+      const policy = protection.value;
+      if (policy.enabled) {
+        const attempts = current.attempts + 1;
+        const blocked = attempts >= policy.limit;
+        save({
+          ...current,
+          attempts: blocked ? 0 : attempts,
+          retryAfter: blocked ? Date.now() + policy.delay * 1000 : 0,
+        });
+        if (blocked) throw new Error("Слишком много попыток. Повторите через " + policy.delay + " сек.");
+      }
+      throw new Error("Неверный PIN-код.");
     }
     save({ ...current, length: current.length ?? pin.length, attempts: 0, retryAfter: 0 });
   }
@@ -102,7 +117,7 @@ export const useAppLockStore = defineStore("app-lock", () => {
       if (locked.value) throw new Error("Сначала разблокируйте Snapi.");
       save({
         salt: [...salt], digest: [...digest], length: pin.length, timeout: timeout.value,
-        biometric: biometric.value, attempts: 0, retryAfter: 0,
+        biometric: biometric.value, protection: protection.value, attempts: 0, retryAfter: 0,
       });
     });
   }
@@ -170,13 +185,21 @@ export const useAppLockStore = defineStore("app-lock", () => {
     });
   }
 
+  function setProtection(patch: Partial<typeof defaultProtection>) {
+    if (locked.value || busy.value || !config.value) return;
+    const next = { ...protection.value, ...patch };
+    if (!pinAttemptLimits.some(value => value === next.limit) ||
+        !pinRetryDelays.some(value => value === next.delay)) return;
+    save({ ...config.value, protection: next, attempts: 0, retryAfter: 0 });
+  }
+
   function setTimeoutMinutes(value: number) {
     const delay = lockDelays.find(item => item === value);
     if (!locked.value && config.value && delay !== undefined) save({ ...config.value, timeout: delay });
   }
 
   return {
-    enabled, locked, pinLength, timeout, biometric, busy, lock, setPin, removePin, unlockWithPin,
+    enabled, locked, pinLength, timeout, biometric, protection, retryAfter, setProtection, busy, lock, setPin, removePin, unlockWithPin,
     biometricAvailable, setBiometric, unlockWithBiometric, setTimeoutMinutes,
   };
 });

@@ -1,6 +1,6 @@
 <!-- src/components/ChatHome/right-sidebar/RightSidebar.vue -->
 <script setup lang="ts">
-import { ref, computed } from "vue";
+import { computed } from "vue";
 import { useAppStore } from "@/stores/appLayout";
 import { useNodeStore } from "@/stores/node";
 
@@ -9,12 +9,8 @@ import SidebarChatProfile from "./SidebarChatProfile.vue";
 
 import MenuTabMedia from "./MenuTabMedia.vue";
 
-import MenuTabDevices from "./MenuTabDevices.vue";
-
 const appStore = useAppStore();
 const nodeStore = useNodeStore();
-
-const activeTab = ref<"media" | "devices">("media");
 
 const activeChatNode = computed(() =>
   nodeStore.nodes.find((n) => n.id === nodeStore.activeChatId),
@@ -23,10 +19,10 @@ const activeChatNode = computed(() =>
 
 <template>
   <aside
-    class="right-sidebar bg-[#2d1b4e]/60 backdrop-blur-xl border-l border-white/10 transition-all duration-300 ease-in-out overflow-hidden shrink-0"
+    class="right-sidebar bg-(--chat-panel-bg) backdrop-blur-xl border-l border-(--menu-border) text-(--chat-panel-text) transition-all duration-300 ease-in-out overflow-hidden shrink-0"
     :class="{ 'is-hidden': !appStore.isRightSidebarOpen }"
   >
-    <div class="w-80 h-full flex flex-col text-[var(--color-on-surface)]">
+    <div class="w-80 h-full flex flex-col">
       <!-- Шапка -->
       <SidebarHeader @close="appStore.setRightSidebar(false)" />
 
@@ -37,15 +33,7 @@ const activeChatNode = computed(() =>
         <!-- Профиль текущего чата -->
         <SidebarChatProfile :chat="activeChatNode" />
 
-        <!-- Контент выбранной вкладки -->
-        <Transition name="fade-tab" mode="out-in">
-          <MenuTabMedia
-            v-if="activeTab === 'media'"
-            :chat-id="nodeStore.activeChatId"
-          />
-
-          <MenuTabDevices v-else-if="activeTab === 'devices'" />
-        </Transition>
+        <MenuTabMedia :chat-id="nodeStore.activeChatId" />
       </div>
     </div>
   </aside>
@@ -53,26 +41,18 @@ const activeChatNode = computed(() =>
 
 <style scoped>
 .right-sidebar {
+  --chat-panel-bg: var(--chat-panel-bg-custom, var(--menu-bg));
+  --chat-panel-text: var(--chat-panel-text-custom, var(--menu-text));
+  --chat-panel-accent: var(--chat-panel-accent-custom, var(--color-accent));
+  --chat-panel-accent-text: var(--chat-panel-accent-text-custom, var(--color-on-primary, #111827));
   width: 20rem;
-  height: 100vh;
+  height: var(--snapi-viewport-height, 100vh);
 }
 
 .right-sidebar.is-hidden {
   width: 0 !important;
   border-left-width: 0;
   opacity: 0;
-}
-
-.fade-tab-enter-active,
-.fade-tab-leave-active {
-  transition:
-    opacity 0.18s ease,
-    transform 0.18s ease;
-}
-.fade-tab-enter-from,
-.fade-tab-leave-to {
-  opacity: 0;
-  transform: translateY(4px);
 }
 
 .custom-scrollbar::-webkit-scrollbar {

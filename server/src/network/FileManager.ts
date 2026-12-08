@@ -5,7 +5,7 @@ import { logDiagnostic } from "../services/diagnostics.js";
 import * as fs from "fs";
 import * as path from "path";
 import { keepAttachment } from "../services/localRetention.js";
-import { FILES_DIR, rememberLiveFile } from "../api/fileRoutes.js";
+import { FILES_DIR, LEGACY_UPLOADS_DIR, rememberLiveFile } from "../api/fileRoutes.js";
 import { recordPeerTraffic } from "./NetworkManager.js";
 import { WebSocket } from "ws";
 import { getDeviceTransferConfig } from "../api/deviceHandlers.js";
@@ -133,7 +133,7 @@ export class FileManager {
         throw error;
       }
     }
-    const fullPath = path.resolve(process.cwd(), "uploads", meta.filePath);
+    const fullPath = path.resolve(LEGACY_UPLOADS_DIR, meta.filePath);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
     fs.writeFileSync(fullPath, data);
 

@@ -1,5 +1,14 @@
 export type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+export type AttachmentKind = "all" | "image" | "video" | "audio" | "file" | "link" | "code" |
+  "table" | "checklist" | "poll" | "canvas" | "sticker";
+
 export interface SnapiUI {
+  navigation: {
+    /** Open the Snapi search window with an optional local search term. */
+    search(term?: string): Promise<boolean>;
+    /** Open attachments for the current chat, optionally filtered by type. */
+    attachments(kind?: AttachmentKind): Promise<boolean>;
+  };
   readonly settings: Readonly<Record<string, string | number | boolean>>;
   storage: {
     get(key:string):Promise<Json | undefined>;

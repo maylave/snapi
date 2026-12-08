@@ -219,6 +219,20 @@ function chooseRelationship(device: DeviceInfo) {
     name: device.hostname || "Устройство " + device.deviceId.slice(-6),
   });
 }
+async function approveForGroups(deviceId: string) {
+  if (connecting.value) return;
+  error.value = "";
+  connecting.value = true;
+  try {
+    await api.request("device:approve", { deviceId });
+    await refresh();
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : String(reason);
+  } finally {
+    connecting.value = false;
+  }
+}
+
 async function connect(address:string,peerPort:number){
   if(connecting.value)return;
   error.value="";
@@ -604,7 +618,10 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
             <p v-if="accessStatus" role="status">{{ accessStatus }}</p>
           </form>
         </div>
-        <UiButton v-if="device.status==='pending'" label="Разрешить" @click="chooseRelationship(device)" />
+        <div v-if="device.status === 'pending'" class="flex flex-wrap gap-2">
+          <UiButton label="Разрешить" @click="chooseRelationship(device)" />
+          <UiButton label="Подтвердить для групп" :disabled="connecting" @click="approveForGroups(device.deviceId)" />
+        </div>
         <UiButton v-if="device.ip && device.port && !device.connected && device.status!=='blocked'"
           label="Подключить" :disabled="connecting" @click="connect(device.ip,device.port)" />
         <UiButton v-else-if="diagnostics && device.status==='trusted' && !device.connected && (device.ip || device.ipAddress)"
@@ -619,7 +636,7 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
   inset: 0;
   margin: auto;
   width: min(25rem, calc(100vw - 32px));
-  max-height: calc(100dvh - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
+  max-height: calc(var(--snapi-viewport-height, 100dvh) - max(24px, env(safe-area-inset-top)) - max(24px, env(safe-area-inset-bottom)));
   overflow: auto;
   color: var(--color-on-surface);
   background: var(--color-surface-container);

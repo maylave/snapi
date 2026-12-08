@@ -28,7 +28,7 @@ addEventListener("message", event => {
   if (message?.type === "snapi-storage-change") {
     for (const callback of subscribers.get(message.key) ?? []) callback(message.value);
   }
-  if (!["snapi-storage-result", "snapi-notification-result"].includes(message?.type)) return;
+  if (!["snapi-storage-result", "snapi-notification-result", "snapi-navigation-result"].includes(message?.type)) return;
   const request = pending.get(message.id);
   if (!request) return;
   pending.delete(message.id);
@@ -49,6 +49,10 @@ function storageRequest(action, key, value, type = "snapi-storage") {
 }
 const ui = {
   settings: Object.freeze(${JSON.stringify(settings)}),
+  navigation: {
+    search: term => storageRequest("search", undefined, term, "snapi-navigation"),
+    attachments: kind => storageRequest("attachments", undefined, kind, "snapi-navigation"),
+  },
   notifications: {
     send: (channel, payload) => storageRequest("send", channel, payload, "snapi-notification"),
   },

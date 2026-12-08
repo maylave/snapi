@@ -27,6 +27,7 @@ export interface NodeContextMenuPayload {
 
 const props = defineProps<{
   node: AppNode;
+  visibleIds?: ReadonlySet<string>;
 }>();
 
 const emit = defineEmits<{
@@ -36,8 +37,11 @@ const emit = defineEmits<{
 const nodeStore = useNodeStore();
 const modal = useModalStore();
 
-const children = computed(() => nodeStore.getChildren(props.node.id));
-const isCollapsed = computed(() => !!props.node.metaDate.folder?.collapsed);
+const children = computed(() => {
+  const nodes = nodeStore.getChildren(props.node.id);
+  return props.visibleIds ? nodes.filter(node => props.visibleIds?.has(node.id)) : nodes;
+});
+const isCollapsed = computed(() => !!props.node.metaDate.folder?.collapsed && (!props.visibleIds || !children.value.length));
 const isActiveChat = computed(
   () => props.node.type === "chat" && nodeStore.activeChatId === props.node.id,
 );
@@ -321,6 +325,7 @@ const onDrop = async (e: DragEvent) => {
             v-for="child in children"
             :key="child.id"
             :node="child"
+            :visible-ids="visibleIds"
             @contextmenu="emit('contextmenu', $event)"
           />
         </TransitionGroup>

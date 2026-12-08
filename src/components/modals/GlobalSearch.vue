@@ -29,11 +29,20 @@ const inputRef = ref<HTMLInputElement | null>(null)
 const listContainerRef = ref<HTMLElement | null>(null)
 
 const isFocused = ref(false)
+const modalOptions = computed(() => modalStore.payload as { network?: boolean; query?: string } | null)
+const filtersOpen = ref(modalOptions.value?.network === true)
+const historyTypes = [
+  ['all', 'Все типы'], ['chat', 'Названия чатов'], ['text', 'Сообщения'], ['image', 'Фото'],
+  ['video', 'Видео'], ['audio', 'Аудио'], ['file', 'Файлы'], ['code', 'Код'], ['link', 'Ссылки'],
+  ['table', 'Таблицы'], ['checklist', 'Списки'], ['poll', 'Опросы'], ['sticker', 'Стикеры'], ['canvas', 'Холсты'],
+]
 
 const {
   query,
   activeScope,
   cleanTerm,
+  historySource, historyKind, historyChat, historyDevice, historyAfter, historyBefore,
+  historyDevices, historyChats, historyLoading, historyError, selectedHit, hitError, loadHistoryDevices, openHistoryHit,
   selectedIndex,
   recentSearches,
   groupedResults,
@@ -48,6 +57,19 @@ const {
   executeSelected,
   highlightText
 } = useGlobalSearch()
+
+watch(modalOptions, options => {
+  if (!modalStore.isOpen('global-search') || !options) return
+  if (options.network) {
+    historySource.value = 'both'
+    filtersOpen.value = true
+  } else if (options.network === false) {
+    historySource.value = 'local'
+  }
+  if (typeof options.query === 'string') query.value = options.query.slice(0, 200)
+}, { immediate: true })
+watch(filtersOpen, open => { if (open) void loadHistoryDevices() }, { immediate: true })
+watch(historySource, () => { historyDevice.value = '' })
 
 const scopesList: {
   id: SearchScope
@@ -183,14 +205,14 @@ const clearInput = () => {
       class="relative flex h-12 w-full items-center gap-3 rounded-2xl border px-4 shadow-lg backdrop-blur-xl transition-colors duration-150"
       :class="[
         isOpen
-          ? 'border-(--color-accent,#4ea8ff)/60 bg-[#0d1522]/95'
-          : 'border-white/10 bg-[#0d1522]/75 hover:border-white/20'
+          ? 'border-(--color-accent,#4ea8ff)/60 bg-(--menu-bg)'
+          : 'border-(--menu-border) bg-(--menu-bg) hover:border-white/20'
       ]"
       @click="inputRef?.focus()"
     >
       <Search
         class="h-4 w-4 shrink-0 transition-colors duration-150"
-        :class="isOpen ? 'text-(--color-accent,#4ea8ff)' : 'text-white/40'"
+        :class="isOpen ? 'text-(--color-accent,#4ea8ff)' : 'text-on-surface-variant'"
       />
 
       <!-- Небольшой бейдж, если выбрана конкретная категория -->
@@ -202,7 +224,7 @@ const clearInput = () => {
         <button
           type="button"
           @mousedown.prevent="setScope('all')"
-          class="ml-0.5 hover:text-white"
+          class="ml-0.5 hover:text-on-surface"
         >
           <X class="h-3 w-3" />
         </button>
@@ -214,16 +236,22 @@ const clearInput = () => {
         v-model="query"
         type="text"
         placeholder="Поиск..."
-        class="h-full min-w-0 flex-1 bg-transparent text-sm text-white placeholder-white/40 outline-none"
+        class="h-full min-w-0 flex-1 bg-transparent text-sm text-on-surface placeholder-white/40 outline-none"
         @focus="isFocused = true"
       />
+
+      <button type="button" class="rounded-lg p-1.5 hover:bg-(--menu-hover)"
+        title="Фильтры поиска" aria-label="Фильтры поиска" :aria-expanded="filtersOpen"
+        @click.stop="filtersOpen = !filtersOpen; isFocused = true">
+        <SlidersHorizontal class="size-4" :class="{ 'text-accent': filtersOpen }" />
+      </button>
 
       <!-- Кнопка очистки -->
       <button
         v-if="query || activeScope !== 'all'"
         type="button"
         @mousedown.prevent="clearInput"
-        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/40 transition-colors hover:bg-white/10 hover:text-white"
+        class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-colors hover:bg-white/10 hover:text-on-surface"
       >
         <X class="h-3.5 w-3.5" />
       </button>
@@ -233,7 +261,7 @@ const clearInput = () => {
     <Transition name="float-panel">
       <div
         v-if="isOpen"
-        class="flex max-h-[65vh] w-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0d1522]/95 text-white shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur-xl"
+        class="flex max-h-[65vh] w-full flex-col overflow-hidden rounded-2xl border border-(--menu-border) bg-(--menu-bg) text-on-surface shadow-[0_24px_48px_rgba(0,0,0,0.6)] backdrop-blur-xl"
       >
         <!-- Быстрые пилюли фильтрации («Все» = общий поиск) -->
         <div class="flex items-center gap-1.5 overflow-x-auto border-b border-white/[0.06] px-3 py-2.5 no-scrollbar">
@@ -245,14 +273,64 @@ const clearInput = () => {
             class="flex shrink-0 items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-medium transition-colors duration-150"
             :class="
               activeScope === s.id
-                ? 'bg-(--color-accent,#4ea8ff) text-white'
-                : 'bg-white/[0.04] text-white/60 hover:bg-white/[0.08] hover:text-white'
+                ? 'bg-accent text-(--color-on-primary,#111827)'
+                : 'bg-white/[0.04] text-on-surface-variant hover:bg-white/[0.08] hover:text-on-surface'
             "
           >
             <component :is="s.icon" class="h-3.5 w-3.5" />
             <span>{{ s.label }}</span>
           </button>
         </div>
+
+        <div v-if="filtersOpen" class="grid grid-cols-2 gap-2 border-b border-(--menu-border) p-3 text-xs">
+          <label class="grid gap-1">
+            Где искать
+            <select aria-label="Где искать" v-model="historySource" class="history-filter">
+              <option value="local">Это устройство</option>
+              <option value="both">Это и другие устройства</option>
+              <option value="network">Только другие устройства</option>
+            </select>
+          </label>
+          <label class="grid gap-1">
+            Тип
+            <select aria-label="Тип" v-model="historyKind" class="history-filter">
+              <option v-for="[value, label] in historyTypes" :key="value" :value="value">{{ label }}</option>
+            </select>
+          </label>
+          <label class="grid gap-1">
+            Чат
+            <select aria-label="Чат" v-model="historyChat" class="history-filter">
+              <option value="">Все доступные чаты</option>
+              <option v-for="chat in historyChats" :key="chat.id" :value="chat.id">{{ chat.label }}</option>
+            </select>
+          </label>
+          <label v-if="historySource !== 'local'" class="grid gap-1">
+            Устройство
+            <select aria-label="Устройство" v-model="historyDevice" class="history-filter">
+              <option value="">Любое подключённое</option>
+              <option v-for="device in historyDevices" :key="device.deviceId" :value="device.deviceId">
+                {{ device.hostname || device.deviceId.slice(-6) }}
+              </option>
+            </select>
+          </label>
+          <label class="grid gap-1">С даты<input v-model="historyAfter" class="history-filter" type="date" /></label>
+          <label class="grid gap-1">По дату<input v-model="historyBefore" class="history-filter" type="date" /></label>
+        </div>
+        <button v-if="filtersOpen" type="button" class="self-end px-3 py-1 text-xs text-on-surface-variant hover:text-accent"
+          @click="historySource = 'local'; historyKind = 'all'; historyChat = ''; historyDevice = ''; historyAfter = ''; historyBefore = ''">
+          Сбросить фильтры
+        </button>
+        <p v-if="historyLoading" role="status" class="px-3 py-1 text-xs text-on-surface-variant">Ищем в истории чатов…</p>
+        <p v-else-if="historyError" role="status" class="px-3 py-1 text-xs text-on-surface-variant">{{ historyError }}</p>
+        <section v-if="selectedHit" class="grid gap-2 border-b border-(--menu-border) p-3" aria-label="Найденное сообщение">
+          <div class="flex items-center justify-between gap-2">
+            <strong class="truncate text-sm">{{ selectedHit.chatName }}</strong>
+            <button type="button" aria-label="Закрыть результат" @click="selectedHit = undefined"><X class="size-4" /></button>
+          </div>
+          <p class="max-h-28 overflow-auto whitespace-pre-wrap wrap-anywhere text-sm">{{ selectedHit.preview }}</p>
+          <p v-if="hitError" role="status" class="text-xs text-on-surface-variant">{{ hitError }}</p>
+          <button type="button" class="justify-self-start rounded-lg bg-(--menu-hover) px-2 py-1 text-xs" @click="openHistoryHit(selectedHit)">Открыть в чате</button>
+        </section>
 
         <!-- Контентная часть -->
         <div
@@ -277,12 +355,12 @@ const clearInput = () => {
           </section>
           <div v-else-if="!showResults" class="flex flex-col">
             <template v-if="recentSearches.length > 0">
-              <div class="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-white/40">
+              <div class="flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium text-on-surface-variant">
                 <span>Недавние</span>
                 <button
                   type="button"
                   @mousedown.prevent="clearRecent"
-                  class="hover:text-white/80 transition-colors"
+                  class="hover:text-on-surface transition-colors"
                 >
                   Очистить
                 </button>
@@ -293,16 +371,16 @@ const clearInput = () => {
                   v-for="recent in recentSearches"
                   :key="recent"
                   @mousedown.prevent="applyRecent(recent)"
-                  class="group flex items-center justify-between rounded-xl px-2.5 py-2 text-sm text-white/75 hover:bg-white/[0.06] hover:text-white transition-colors cursor-pointer"
+                  class="group flex items-center justify-between rounded-xl px-2.5 py-2 text-sm text-on-surface hover:bg-white/[0.06] hover:text-on-surface transition-colors cursor-pointer"
                 >
                   <div class="flex items-center gap-2.5 min-w-0">
-                    <History class="h-3.5 w-3.5 shrink-0 text-white/30 group-hover:text-white/60" />
+                    <History class="h-3.5 w-3.5 shrink-0 text-on-surface-variant group-hover:text-on-surface-variant" />
                     <span class="truncate">{{ recent }}</span>
                   </div>
                   <button
                     type="button"
                     @mousedown.stop.prevent="removeRecent(recent)"
-                    class="opacity-0 group-hover:opacity-100 text-white/30 hover:text-rose-400 p-0.5 transition-opacity"
+                    class="opacity-0 group-hover:opacity-100 text-on-surface-variant hover:text-rose-400 p-0.5 transition-opacity"
                   >
                     <X class="h-3.5 w-3.5" />
                   </button>
@@ -310,7 +388,7 @@ const clearInput = () => {
               </div>
             </template>
 
-            <div v-else class="py-6 text-center text-xs text-white/35">
+            <div v-else class="py-6 text-center text-xs text-on-surface-variant">
               Начните печатать для общего поиска...
             </div>
           </div>
@@ -320,8 +398,8 @@ const clearInput = () => {
             v-else-if="flatResults.length === 0"
             class="flex flex-col items-center justify-center py-8 text-center"
           >
-            <p class="text-sm text-white/45">
-              Ничего не найдено по запросу «<span class="text-white/85">{{ cleanTerm || query }}</span>»
+            <p class="text-sm text-on-surface-variant">
+              Ничего не найдено по запросу «<span class="text-on-surface">{{ cleanTerm || query }}</span>»
             </p>
             <button
               v-if="activeScope !== 'all'"
@@ -340,7 +418,7 @@ const clearInput = () => {
               :key="group.category"
               class="flex flex-col"
             >
-              <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white/35">
+              <div class="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-on-surface-variant">
                 {{ group.category }}
               </div>
 
@@ -355,8 +433,8 @@ const clearInput = () => {
                   class="group flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:outline-none"
                   :class="
                     flatResults[selectedIndex]?.id === item.id
-                      ? 'bg-white/10 text-white'
-                      : 'text-white/80 hover:bg-white/[0.05]'
+                      ? 'bg-white/10 text-on-surface'
+                      : 'text-on-surface hover:bg-white/[0.05]'
                   "
                 >
                   <!-- Превью картинки, цвет или иконка -->
@@ -395,7 +473,7 @@ const clearInput = () => {
                       </span>
                       <span
                         v-if="item.badge"
-                        class="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-white/50"
+                        class="shrink-0 rounded bg-white/[0.08] px-1.5 py-0.5 text-[10px] text-on-surface-variant"
                       >
                         {{ item.badge }}
                       </span>
@@ -403,7 +481,7 @@ const clearInput = () => {
 
                     <span
                       v-if="item.subtitle"
-                      class="truncate text-xs text-white/45"
+                      class="truncate text-xs text-on-surface-variant"
                     >
                       <template v-for="(part, i) in highlightText(item.subtitle, cleanTerm)" :key="i">
                         <span v-if="part.highlight" class="text-(--color-accent,#4ea8ff)/80">
@@ -415,7 +493,7 @@ const clearInput = () => {
                   </div>
 
                   <CornerDownLeft
-                    class="h-3.5 w-3.5 shrink-0 text-white/30 opacity-0 transition-opacity"
+                    class="h-3.5 w-3.5 shrink-0 text-on-surface-variant opacity-0 transition-opacity"
                     :class="{ 'opacity-100': flatResults[selectedIndex]?.id === item.id }"
                   />
                 </button>
@@ -429,6 +507,15 @@ const clearInput = () => {
 </template>
 
 <style scoped>
+.history-filter {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-item-radius);
+  background: var(--color-surface-container);
+  color: var(--menu-text);
+  padding: 5px 7px;
+}
 .float-panel-enter-active,
 .float-panel-leave-active {
   transition: opacity 0.15s ease, transform 0.15s cubic-bezier(0.16, 1, 0.3, 1);

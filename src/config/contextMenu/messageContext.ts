@@ -1,7 +1,8 @@
 // src/config/contextMenu/messageContext.ts
 import type { MenuActionItem, MenuVariant } from "@/types/menu";
+import { chatLink } from "@/utils/chatLinks";
 import type { Message } from "@/types/message";
-import { MessageSquare, Copy, Forward, Edit3, Trash2 } from "lucide-vue-next";
+import { MessageSquare, Copy, Link2, Forward, Edit3, Trash2 } from "lucide-vue-next";
 
 export interface MessageMenuHandlers {
   onReply: (message: Message) => void;
@@ -40,6 +41,13 @@ export function getMessageMenuItems(
           navigator.clipboard.writeText(text);
         }
       },
+    },
+    {
+      id: "copy-message-link",
+      label: "Копировать ссылку на сообщение",
+      icon: Link2,
+      disabled: message.transient === true,
+      action: () => navigator.clipboard.writeText(chatLink(message.chatId, message.id)),
     },
     {
       id: "forward",

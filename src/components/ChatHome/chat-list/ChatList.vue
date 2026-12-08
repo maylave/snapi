@@ -1,19 +1,41 @@
 <!-- src/components/ChatHome/sidebar/ChatList.vue -->
 <script setup lang="ts">
-import { ref, nextTick, onMounted } from "vue";
-import { FolderPlus, MessageSquarePlus, Check, X } from "lucide-vue-next";
+import { computed, ref, nextTick, onMounted } from "vue";
+import { FolderPlus, MessageSquarePlus, UsersRound, Link2, Check, X } from "lucide-vue-next";
 import { useNodeStore } from "@/stores/node";
 import { useContextMenuStore } from "@/stores/contexMenu";
 import {
   getChatMenuItems,
   type ChatMenuContext,
 } from "@/config/contextMenu/ChatContext";
+import { chatLink } from "@/utils/chatLinks";
+import GroupChatDialog from "./GroupChatDialog.vue";
 import NodeItem, { type NodeContextMenuPayload } from "./NodeItem.vue";
 import {extensions,enabled,activeLayout} from "@/services/plugins/catalog";
 import { pluginState, chooseView } from "@/services/plugins/packs";
 import { workspaceNavigation } from "../layout/workspaceNavigation";
 import { useModalStore } from "@/stores/appModal";
+const props = defineProps<{ query?: string }>();
 const nodeStore = useNodeStore();
+const visibleIds = computed(() => {
+  const words = props.query?.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  if (!words?.length) return undefined;
+  const byId = new Map(nodeStore.nodes.map(node => [node.id, node]));
+  const matches = new Set<string>();
+  for (const node of nodeStore.nodes) {
+    const label = node.label.toLocaleLowerCase();
+    if (!words.every(word => label.includes(word))) continue;
+    let current: typeof node | undefined = node;
+    while (current && !matches.has(current.id)) {
+      matches.add(current.id);
+      current = current.parentId ? byId.get(current.parentId) : undefined;
+    }
+  }
+  return matches;
+});
+const visibleRoots = computed(() =>
+  visibleIds.value ? nodeStore.rootNodes.filter(node => visibleIds.value?.has(node.id)) : nodeStore.rootNodes,
+);
 const contextMenu = useContextMenuStore();
 
 const creatingRootType = ref<"folder" | "chat" | null>(null);
@@ -21,6 +43,13 @@ const creatingParentId = ref<string | undefined>(undefined);
 const rootLabel = ref("");
 const rootInputRef = ref<HTMLInputElement | null>(null);
 const isRootDragOver = ref(false);
+const groupOpen = ref(false);
+
+async function onGroupCreated(id: string) {
+  groupOpen.value = false;
+  await nodeStore.fetchNodes();
+  await nodeStore.selectChat(id);
+}
 
 
 const modal = useModalStore();
@@ -106,6 +135,15 @@ const onNodeContextMenu = (p: NodeContextMenuPayload) => {
     context,
   );
 
+  if (p.node.type === "chat") {
+    items.push({
+      id: "copy-chat-link",
+      label: "Копировать ссылку на чат",
+      icon: Link2,
+      action: () => navigator.clipboard.writeText(chatLink(p.node.id)),
+    });
+  }
+
   if (context === "node") {
     for (const pack of extensions.value.filter(pack => pack.source && !pack.view && enabled(pack))) {
       items.unshift({id: pack.id, label: pack.name, action: () => { chooseView(p.node.id, pack.id); void nodeStore.selectChat(p.node.id) }});
@@ -175,6 +213,15 @@ const onRootContextMenu = (e: MouseEvent) => {
       <div class="flex items-center gap-1">
         <button
           type="button"
+          title="Групповой чат"
+          aria-label="Создать групповой чат"
+          class="p-1 rounded hover:bg-white/10 hover:text-white transition"
+          @click="groupOpen = true"
+        >
+          <UsersRound class="w-4 h-4" />
+        </button>
+        <button
+          type="button"
           title="Новый чат"
           class="p-1 rounded hover:bg-white/10 hover:text-white transition"
           @click="nodeStore.selectChat('')"
@@ -191,6 +238,10 @@ const onRootContextMenu = (e: MouseEvent) => {
         </button>
       </div>
     </div>
+
+    <Teleport to="body">
+      <GroupChatDialog v-if="groupOpen" @close="groupOpen = false" @created="onGroupCreated" />
+    </Teleport>
 
     <!-- Форма создания элемента (в корне или внутри выбранной папки) -->
     <form
@@ -261,6 +312,9 @@ const onRootContextMenu = (e: MouseEvent) => {
       </template>
 
       <!-- Реальные данные -->
+      <p v-else-if="visibleIds && !visibleRoots.length" role="status" class="px-3 py-4 text-center text-xs text-on-surface-variant">
+        Чаты и папки не найдены
+      </p>
       <template v-else>
         <TransitionGroup
           name="tree-list"
@@ -268,9 +322,10 @@ const onRootContextMenu = (e: MouseEvent) => {
           class="space-y-1 flex-1 min-h-24"
         >
           <NodeItem
-            v-for="node in nodeStore.rootNodes"
+            v-for="node in visibleRoots"
             :key="node.id"
             :node="node"
+            :visible-ids="visibleIds"
             @contextmenu="onNodeContextMenu"
           />
         </TransitionGroup>

@@ -140,7 +140,7 @@ onUnmounted(() => {
 .network__button {
   gap: 3px;
   min-height: 28px;
-  padding: 0 2px;
+  padding: 0 6px;
   border: 0;
   border-radius: 6px;
   background: transparent;
@@ -154,7 +154,7 @@ onUnmounted(() => {
 
 .network__button:hover,
 .network__button[aria-expanded="true"] {
-  background: var(--color-surface-container);
+  background: color-mix(in srgb, var(--color-surface-container) 40%, transparent);
 }
 
 .network__button:focus-visible {
@@ -212,25 +212,27 @@ onUnmounted(() => {
   top: calc(100% + 6px);
   right: 0;
   width: min(320px, calc(100vw - 32px));
-  max-height: min(70dvh, 480px);
+  max-height: min(calc(var(--snapi-viewport-height, 100dvh) * 0.7), 480px);
   overflow: auto;
-  padding: 12px;
-  border: 1px solid #33495b;
-  border-radius: 10px;
-  background: #192936;
-  color: #e8f1fa;
-  box-shadow: 0 10px 24px #0003;
+  padding: 14px;
+  border: 1px solid var(--menu-border);
+  border-radius: var(--menu-radius);
+  background: var(--menu-bg);
+  color: var(--menu-text);
+  backdrop-filter: blur(var(--menu-blur));
+  box-shadow: var(--menu-shadow);
 }
 
 .network__panel h2 {
   margin: 0 0 8px;
   font-size: 13px;
+  font-weight: 600;
 }
 
 .network__section+.network__section {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px solid #33495b;
+  border-top: 1px solid var(--menu-border);
 }
 
 .network__panel ul {
@@ -252,13 +254,13 @@ onUnmounted(() => {
   display: grid;
   gap: 4px;
   padding: 8px;
-  border-radius: 8px;
-  background: #223646;
+  border-radius: var(--menu-item-radius);
+  background: var(--menu-hover);
   overflow-wrap: anywhere;
 }
 
 .network__meta {
-  color: #bdd0df;
+  color: var(--menu-text-muted);
   font-size: 12px;
 }
 
@@ -277,6 +279,6 @@ onUnmounted(() => {
 }
 @media (max-width: 767px) {
   .network__button { min-width: 44px; min-height: 44px; justify-content: center; }
-  .network__panel { max-height: 60dvh; }
+  .network__panel { max-height: calc(var(--snapi-viewport-height, 100dvh) * 0.6); }
 }
 </style>

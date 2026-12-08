@@ -4,6 +4,7 @@ import GlobalSearch from "@/components/modals/GlobalSearch.vue";
 import ForwardMessageModal from "@/components/modals/chat/ForwardMessageModal.vue";
 import PeerRelationshipModal from "@/components/modals/chat/PeerRelationshipModal.vue";
 import CodeModal from "@/components/modals/chat/codeModal.vue";
+import AttachmentPreviewModal from "@/components/modals/chat/AttachmentPreviewModal.vue";
 import ImageModal from "@/components/modals/chat/imageModal.vue";
 import SettingsModal from "@/components/modals/settings/SettingsModal.vue";
 import { globalHotkeyRegistry } from "@/services/plugins/HotkeyRegistry";
@@ -20,6 +21,7 @@ const builtInModals: ModalDefinition[] = [
   { id: "code-modal", component: CodeModal },
   { id: "forward-message", component: ForwardMessageModal },
   { id: "image-modal", component: ImageModal },
+  { id: "attachment-preview", component: AttachmentPreviewModal },
 ];
 
 export function registerModals() {

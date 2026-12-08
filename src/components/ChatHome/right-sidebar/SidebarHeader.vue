@@ -7,9 +7,9 @@ const emit = defineEmits<{
 
 <template>
   <div
-    class="h-14 px-4 flex items-center justify-between border-b border-white/10 shrink-0"
+    class="h-14 px-4 flex items-center justify-between border-b border-(--menu-border) shrink-0"
   >
-    <h3 class="font-medium text-sm text-white">Информация о чате</h3>
+    <h3 class="font-medium text-sm">Информация о чате</h3>
 
     <button
       type="button"

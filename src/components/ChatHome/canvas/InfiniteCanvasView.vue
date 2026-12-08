@@ -15,6 +15,7 @@ import {
   Palette,
   ListChecks,
 } from "lucide-vue-next";
+import { useDeviceNamesStore } from "@/stores/deviceNames";
 import { useNodeStore } from "@/stores/node";
 import { useMessagesStore } from "@/stores/messages";
 import { blockConfig } from "@/config/messageBlocks";
@@ -24,6 +25,7 @@ const emit = defineEmits<{
   openChat: [chatId: string];
 }>();
 
+const deviceNames = useDeviceNamesStore();
 const nodeStore = useNodeStore();
 const messagesStore = useMessagesStore();
 
@@ -127,11 +129,7 @@ const loadScopeData = async () => {
     msgs.forEach((msg, idx) => {
       const col = idx % 3;
       const row = Math.floor(idx / 3);
-      const senderLabel = msg.isOwn
-        ? "Вы"
-        : msg.sender
-          ? msg.sender
-          : "Собеседник";
+      const senderLabel = msg.isOwn ? "Вы" : deviceNames.label(msg.sender);
       canvasCards.value.push({
         id: msg.id,
         sourceMessageId: msg.id,

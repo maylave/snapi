@@ -6,6 +6,7 @@ import { useAppLockStore } from "@/stores/appLock";
 import { useModalStore } from "@/stores/appModal";
 import { useIdleLock } from "@/composables/useIdleLock";
 import { useDesktopTray } from "@/composables/useDesktopTray";
+import { useInterfaceScale } from "@/composables/useInterfaceScale";
 import { useGlobalHotkeys } from "@/composables/useGlobalHotkeys";
 
 const route = useRoute();
@@ -18,6 +19,7 @@ watch(() => lock.locked, (locked) => {
 
 useIdleLock();
 useDesktopTray();
+useInterfaceScale();
 useGlobalHotkeys();
 </script>
 

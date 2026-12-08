@@ -9,6 +9,9 @@ import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
 import { searchForDevices, listNearbyDevices } from "../network/DeviceDiscoverer.js";
 import { appServer } from "./AppServer.js";
+import { chatsReferencingFile } from "../repositories/MessageRepository.js";
+import { isGroupChat } from "../network/groupChats.js";
+import { peerCanAccessChat } from "../network/peerAccess.js";
 import { UserController } from "../controllers/UserController.js";
 import { connectToPeer, activeDeviceSockets, activeTransferAt, sendTextToDevice } from "../network/NetworkManager.js";
 
@@ -27,6 +30,7 @@ let currentTransferConfig: DeviceTransferConfig = {
 };
 
 export function isChatAllowedForSync(chatId?: string): boolean {
+  if (chatId?.startsWith("group-")) return true;
   const cfg = getDeviceTransferConfig();
   if (cfg.syncAllMessages) return true;
   if (!chatId) return false;
@@ -37,9 +41,9 @@ export function getDeviceTransferConfig(): DeviceTransferConfig {
   return currentTransferConfig;
 }
 
-export function registerDeviceHandlers(userController: UserController, getPeerPort: () => number | undefined, onTrustChange: (id:string, trusted:boolean) => void, myDeviceId: string, createContactChat: (id: string, name: string) => Promise<void>, identifyPeer: (socket: WebSocket) => string | undefined) {
+export function registerDeviceHandlers(userController: UserController, getPeerPort: () => number | undefined, onTrustChange: (id:string, trusted:boolean) => void, myDeviceId: string, createContactChat: (id: string, name: string) => Promise<void>, identifyPeer: (socket: WebSocket) => string | undefined, getDeviceHostname: (id: string) => string | undefined) {
   appServer.register("device:list", async () => (await userController.listDevices()).map(device => ({
-    ...device, access: peerAccess(device.deviceId), connected: activeDeviceSockets.get(device.deviceId)?.readyState === 1,
+    ...device, hostname: getDeviceHostname(device.deviceId), access: peerAccess(device.deviceId), connected: activeDeviceSockets.get(device.deviceId)?.readyState === 1,
     transferring: device.status === "trusted" && Date.now() - (activeTransferAt.get(activeDeviceSockets.get(device.deviceId)!) ?? 0) < 4500,
   })));
   appServer.register("device:access:set", async (data) => {
@@ -145,10 +149,13 @@ export function registerDeviceHandlers(userController: UserController, getPeerPo
 
   appServer.register("file:recover", async (data: {fileId:string}) => {
     if (!data || typeof data.fileId !== "string" || !/^[0-9a-f-]{36}$/i.test(data.fileId)) throw Error("Неверный файл");
-    let requested=0;
+    const chats = chatsReferencingFile(data.fileId);
+    let requested = 0;
     for (const device of await userController.getAllTrustedDevices()) {
-      if (peerAccess(device.deviceId).mode !== "all" || activeDeviceSockets.get(device.deviceId)?.readyState !== 1) continue;
-      sendTextToDevice(device.deviceId,{type:"FILE_REQUEST",fileId:data.fileId});
+      if (activeDeviceSockets.get(device.deviceId)?.readyState !== 1) continue;
+      const chatId = chats.find(id => isChatAllowedForSync(id) && peerCanAccessChat(device.deviceId, id));
+      if (!chatId || (!isGroupChat(chatId) && peerAccess(device.deviceId).mode !== "all")) continue;
+      sendTextToDevice(device.deviceId, { type: "FILE_REQUEST", fileId: data.fileId, chatId });
       requested++;
     }
     logDiagnostic("attachment.recover", requested + " peers");

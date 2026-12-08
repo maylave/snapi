@@ -1,3 +1,6 @@
+import { chatsReferencingFile } from "../repositories/MessageRepository.js";
+import { handleHistorySearch } from "./historySearch.js";
+import { acceptGroup, groupFor, isGroupChat } from "./groupChats.js";
 import { peerAccess, peerCanAccessChat } from "./peerAccess.js";
 // handlers.ts
 import { logDiagnostic } from "../services/diagnostics.js";
@@ -13,11 +16,16 @@ export async function handleTextPacket(
   message: any,
   messageController: MessageController,
   chatController: ChatController,
+  getDeviceHostname: (id: string) => string | undefined,
 ) {
   if (!message?.type || typeof message.senderDeviceId !== "string") return;
   const peerId = message.senderDeviceId;
+  if (handleHistorySearch(ws, peerId, message)) return;
   const scope = peerAccess(peerId);
-  if (scope.mode === "none") return;
+  if (message.type === "GROUP_INVITE") {
+    acceptGroup(peerId, message.chatId, message.name);
+    return;
+  }
 
   if (message.type === "MESSAGE_INCOMING") {
     const { chatId, messageId } = message;
@@ -32,13 +40,13 @@ export async function handleTextPacket(
     const { chatId, typing } = message;
     if (typeof chatId === "string" && chatId && typeof typing === "boolean" &&
         peerCanAccessChat(peerId, chatId) && isChatAllowedForSync(chatId)) {
-      appServer.notify("message:typing", { chatId, deviceId: peerId, typing });
+      appServer.notify("message:typing", { chatId, deviceId: peerId, hostname: getDeviceHostname(peerId), typing });
     }
     return;
   }
 
   if (message.type === "SYNC_OFFER") {
-    requestDeviceHistory(peerId);
+    if (scope.mode !== "none") requestDeviceHistory(peerId);
     return;
   }
 
@@ -50,9 +58,11 @@ export async function handleTextPacket(
     for (const chat of nodes) {
       if (ws.readyState !== 1) return;
       if (chat.type !== "chat" || !isChatAllowedForSync(chat.id) || !peerCanAccessChat(peerId, chat.id) || (requested && !requested.has(chat.id))) continue;
-      const ancestry = scope.mode === "all" ? [chat] : [{ id: chat.id, name: chat.name, type: "chat", parentId: null }];
+      const includeParents = scope.mode === "all" && !isGroupChat(chat.id);
+      if (isGroupChat(chat.id) && (!requested?.has(chat.id) || groupFor(chat.id)?.owner === peerId)) continue;
+      const ancestry: { id: string; name: string; type: string; parentId: string | null }[] = includeParents ? [chat] : [{ id: chat.id, name: chat.name, type: "chat", parentId: null }];
       const visited = new Set([chat.id]);
-      for (let parent = scope.mode === "all" ? chat.parentId : null; parent && !visited.has(parent);) {
+      for (let parent = includeParents ? chat.parentId : null; parent && !visited.has(parent);) {
         const node = byId.get(parent);
         if (!node) break;
         visited.add(parent);
@@ -63,7 +73,7 @@ export async function handleTextPacket(
         const messages = await messageController.loadMessagesChunk(chat.id, 50, offset);
         if (ws.readyState !== 1) return;
         if (peerAccess(peerId).mode !== scope.mode || !peerCanAccessChat(peerId, chat.id)) return;
-        for (const item of messages) FileManager.sendMessageFiles(ws, item.content, chat.id, true);
+        for (const item of messages) if (item) FileManager.sendMessageFiles(ws, item.content, chat.id, true);
         recordPeerTraffic(ws);
         await new Promise<void>((resolve, reject) => {
           ws.send(JSON.stringify({type:"SYNC_HISTORY",chatId:chat.id,nodes:offset === 0 ? ancestry : [],messages}),
@@ -79,10 +89,11 @@ export async function handleTextPacket(
     const {chatId, nodes, messages, senderDeviceId} = message;
     if (typeof chatId !== "string" || !isChatAllowedForSync(chatId) || !peerCanAccessChat(peerId, chatId) ||
       !Array.isArray(nodes) || !Array.isArray(messages) || messages.length > 50) return;
+    if (isGroupChat(chatId) && groupFor(chatId)?.owner !== peerId) return;
     logDiagnostic("history.batch", messages.length + " messages");
-    for (const node of nodes) {
+    for (const node of isGroupChat(chatId) ? [] : nodes) {
       if (peerAccess(peerId).mode !== scope.mode || !peerCanAccessChat(peerId, chatId)) return;
-      if (node?.id && ((node.id === chatId && node.type === "chat") || (scope.mode === "all" && node.type === "folder"))) {
+      if (node?.id && !isGroupChat(node.id) && ((node.id === chatId && node.type === "chat") || (scope.mode === "all" && node.type === "folder"))) {
         const incomingNode = scope.mode === "all" ? node : { id: chatId, name: node.name, type: "chat", parentId: null };
         await chatController.handleIncomingPacket({type:"NODE_SYNC", senderDeviceId, payload:{action:"CREATE",data:{node:incomingNode}}});
       }
@@ -99,12 +110,20 @@ export async function handleTextPacket(
   }
 
   if (message.type === "FILE_REQUEST") {
-    if (scope.mode === "all" && typeof message.fileId === "string") FileManager.sendMessageFiles(ws,{blocks:[{fileId:message.fileId}]});
+    if (typeof message.fileId !== "string" || !/^[0-9a-f-]{36}$/i.test(message.fileId)) return;
+    const chatId = chatsReferencingFile(message.fileId).find(id =>
+      (message.chatId === undefined || message.chatId === id) &&
+      (isGroupChat(id) ? message.chatId === id : scope.mode === "all") &&
+      isChatAllowedForSync(id) && peerCanAccessChat(peerId, id));
+    if (chatId) FileManager.sendMessageFiles(ws, { blocks: [{ fileId: message.fileId }] }, chatId);
     return;
   }
 
   if (message.type === "FILE_INCOMING") {
-    if (scope.mode !== "all" && (!message.meta?.fileId || !peerCanAccessChat(peerId, message.meta.chatId))) return;
+    const chatId = message.meta?.chatId;
+    if (isGroupChat(chatId) || scope.mode !== "all") {
+      if (!message.meta?.fileId || !peerCanAccessChat(peerId, chatId)) return;
+    }
     const accepted = FileManager.expectFile(ws, { ...message.meta, deviceId: peerId });
     if (!accepted) {
       ws.send(
@@ -122,7 +141,15 @@ export async function handleTextPacket(
     const action = message.payload?.action;
     const data = message.payload?.data;
     if (scope.mode !== "all" && action !== "NEW_MESSAGE") return;
-    const chatId = action === "NEW_MESSAGE" ? data?.message?.chatId : data?.chatId;
+    const chatId = data?.message?.chatId ?? data?.chatId;
+    if (isGroupChat(chatId)) {
+      const group = groupFor(chatId);
+      if (!group || !peerCanAccessChat(peerId, chatId) || action !== "NEW_MESSAGE" || data.history) return;
+      const { id, senderId } = data.message;
+      if (typeof senderId !== "string" || typeof id !== "string" ||
+          !id.startsWith(senderId + "-") || !/^\d+$/.test(id.slice(senderId.length + 1))) return;
+      if (group.owner !== peerId && senderId !== peerId) return;
+    }
     if ((scope.mode !== "all" && !peerCanAccessChat(peerId, chatId)) || !isChatAllowedForSync(chatId)) {
       console.log(
         `[Sync] Сообщение для чата ${chatId} пропущено по настройкам синхронизации`,
@@ -143,12 +170,14 @@ export async function handleTextPacket(
   }
 
   if (message.type === "NODE_SYNC" && scope.mode === "all") {
+    if (isGroupChat(message.payload?.data?.node?.id ?? message.payload?.data?.id) ||
+        isGroupChat(message.payload?.data?.newParentId)) return;
     await chatController.handleIncomingPacket(message);
   }
 }
 
 export async function handleBinaryPacket(ws: any, buffer: Buffer, peerId: string) {
-  const savedMeta = FileManager.receiveBinary(ws, buffer, meta => peerAccess(peerId).mode === "all" || peerCanAccessChat(peerId, meta.chatId));
+  const savedMeta = FileManager.receiveBinary(ws, buffer, meta => isGroupChat(meta.chatId) ? peerCanAccessChat(peerId, meta.chatId) : peerAccess(peerId).mode === "all" || peerCanAccessChat(peerId, meta.chatId));
   const sender = ws.deviceId || "unknown-device";
 
   if (savedMeta) {

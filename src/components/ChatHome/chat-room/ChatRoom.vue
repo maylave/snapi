@@ -8,14 +8,25 @@ import { useContentScrollLock } from "@/composables/useContentScrollLock";
 import vSteppedScroll from "@/utils/steppedScroll";
 import { useSettingsStore } from "@/stores/settings";
 import vScrolling from "@/utils/scrolling";
+import { pendingMessageJump } from "@/composables/useChatLinks";
+import { useRoomSearch } from "./useRoomSearch";
+import type { HistorySearchHit } from "@/api/protocol";
 import RoomHeader from "./RoomHeader.vue";
 import RoomHistory from "./RoomHistory.vue";
 
-defineProps<{ typingCount: number }>();
+defineProps<{ typingNames: string[] }>();
 
 const preferences = useSettingsStore();
 const nodes = useNodeStore();
 const messages = useMessagesStore();
+const search = useRoomSearch(() => nodes.activeChatId);
+const { term: searchTerm, hits: searchHits, selected: selectedHit, loading: searchLoading, error: searchError } = search;
+const searching = computed(() => !!searchTerm.value);
+let savedScroll = 0;
+
+async function selectSearchHit(hit: HistorySearchHit) {
+  await search.open(hit);
+}
 const scrollArea = ref<HTMLElement>();
 const readyChat = ref<string>();
 const loadingOlder = ref(false);
@@ -31,7 +42,7 @@ const latest = computed(() => {
 });
 function scrollToLatest(chatId: string) {
   const area = scrollArea.value;
-  if (area && chatId === nodes.activeChatId) area.scrollTop = area.scrollHeight;
+  if (area && chatId === nodes.activeChatId && !searching.value) area.scrollTop = area.scrollHeight;
 }
 function onHistoryReady(chatId: string) {
   readyChat.value = chatId;
@@ -41,12 +52,36 @@ watch(() => nodes.activeChatId, () => { readyChat.value = undefined; }, { flush:
 async function followLatest(force = false) {
   const chatId = nodes.activeChatId;
   const area = scrollArea.value;
-  if (!area || !chatId || readyChat.value !== chatId) return;
+  if (!area || !chatId || readyChat.value !== chatId || searching.value) return;
   if (!force && area.scrollHeight - area.scrollTop - area.clientHeight > 96) return;
   await nextTick();
   scrollToLatest(chatId);
 }
 watch(() => latest.value?.id, () => followLatest(latest.value?.isOwn));
+
+watch(searching, async active => {
+  const area = scrollArea.value;
+  if (!area) return;
+  if (active) savedScroll = area.scrollTop;
+  const chatId = nodes.activeChatId;
+  const jumping = !!pendingMessageJump.value;
+  await nextTick();
+  if (active !== searching.value || chatId !== nodes.activeChatId) return;
+  if (active) area.scrollTop = 0;
+  else if (!jumping && !pendingMessageJump.value && readyChat.value === chatId) area.scrollTop = savedScroll;
+}, { flush: "sync" });
+
+watch([pendingMessageJump, readyChat, searching], ([target, ready, inSearch]) => {
+  if (inSearch) return;
+  if (!target?.messageId || target.chatId !== ready) return;
+  const message = document.getElementById("msg-" + target.messageId);
+  if (!message || !scrollArea.value?.contains(message)) return;
+  pendingMessageJump.value = undefined;
+  message.scrollIntoView({ block: "center" });
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    message.animate([{ outline: "2px solid var(--color-accent)" }, { outline: "2px solid transparent" }], 1200);
+  }
+}, { flush: "post", immediate: true });
 
 const chatSettingsStore = useChatSettingsStore();
 
@@ -64,7 +99,7 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
         class="w-full pointer-events-auto transition-all duration-200"
         :class="headerWidthClass"
       >
-        <RoomHeader />
+        <RoomHeader :search="search" />
       </div>
     </div>
 
@@ -72,9 +107,9 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
     <div
       ref="scrollArea"
       v-scrolling
-      v-stepped-scroll="preferences.values.stepped_scroll === true && !scrollLocked"
-      class="h-full w-full custom-scrollbar px-4 pt-24 pb-36 [scrollbar-gutter:stable]"
-      :class="scrollLocked ? 'overflow-hidden' : 'overflow-y-auto'"
+      v-stepped-scroll="preferences.values.stepped_scroll === true && !scrollLocked && !searching"
+      class="h-full w-full custom-scrollbar px-4 pb-36 [scrollbar-gutter:stable]"
+      :class="[scrollLocked ? 'overflow-hidden' : 'overflow-y-auto', searching ? 'pt-28' : 'pt-24']"
       :aria-busy="scrollLocked"
     >
       <div
@@ -82,7 +117,13 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
         :class="headerWidthClass"
       >
         <RoomHistory
-          :typing-count="typingCount"
+          :typing-names="typingNames"
+          :searching="searching"
+          :search-hits="searchHits"
+          :search-loading="searchLoading"
+          :search-error="searchError"
+          :selected-hit="selectedHit"
+          @select-search-hit="selectSearchHit"
           @ready="onHistoryReady"
           @loading-older="loadingOlder = $event"
           @incoming-activity="followLatest()"

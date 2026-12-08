@@ -49,6 +49,7 @@ defineExpose({
       class="pin-cells__input"
       type="password"
       inputmode="numeric"
+      enterkeyhint="go"
       autocomplete="off"
       spellcheck="false"
       @input="onInput"

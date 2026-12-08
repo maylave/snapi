@@ -1,11 +1,13 @@
 import { onScopeDispose, reactive, watch } from "vue";
 import { api } from "@/api/client";
+import { useDeviceNamesStore } from "@/stores/deviceNames";
 
 const REFRESH_INTERVAL = 1500;
 const IDLE_TIMEOUT = 2500;
 const PEER_TIMEOUT = 5000;
 
 export function useChatTyping(activeChatId: () => string) {
+  const deviceNames = useDeviceNamesStore();
   const peers = reactive(new Map<string, ReturnType<typeof setTimeout>>());
   let localChatId: string | undefined;
   let lastSentAt = 0;
@@ -45,10 +47,11 @@ export function useChatTyping(activeChatId: () => string) {
     peers.clear();
   }
 
-  const unsubscribe = api.on("message:typing", ({ chatId, deviceId, typing }) => {
+  const unsubscribe = api.on("message:typing", ({ chatId, deviceId, hostname, typing }) => {
     if (chatId !== activeChatId()) return;
     clearTimeout(peers.get(deviceId));
     if (typing) {
+      deviceNames.remember(deviceId, hostname);
       // Keep the indicator temporary even if the other device disconnects.
       peers.set(deviceId, setTimeout(() => peers.delete(deviceId), PEER_TIMEOUT));
     } else {

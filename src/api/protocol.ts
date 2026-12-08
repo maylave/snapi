@@ -51,8 +51,28 @@ export interface ServerMessage {
   createdAt?: number | string;
 }
 
+export interface HistorySearchHit {
+  id: string;
+  chatId: string;
+  chatName: string;
+  kind: string;
+  preview: string;
+  at?: number;
+  deviceId?: string;
+}
+
 export interface ApiActions {
+  "history:search": {
+    req: {
+      term: string; kind: string; scope: "local" | "network" | "both";
+      chatId?: string; deviceId?: string; after?: number; before?: number;
+    };
+    res: HistorySearchHit[];
+  };
   "app:stop-backend": { req: void; res: { success: boolean } };
+  "profile:list": { req: void; res: { activeId: string | null; profiles: { id: string; name: string }[] } };
+  "profile:switch": { req: { id: string | null } | { name: string }; res: { activeId: string | null } };
+  "chat:group:create": { req: { name: string; deviceIds: string[] }; res: ChatNode };
   "app:restart-backend": { req: void; res: { success: boolean } };
   "app:me": {
     req: { name?: string } | void;
@@ -86,6 +106,7 @@ export interface ApiActions {
     req: { chatId: string; limit?: number; offset?: number };
     res: ServerMessage[];
   };
+  "message:get": { req: { chatId: string; messageId: string }; res: ServerMessage | null };
   "message:typing": { req: { chatId: string; typing: boolean }; res: { success: boolean } };
   "message:send": {
     req: { chatId: string; content: MessageContent };
@@ -187,7 +208,7 @@ export interface ServerEvents {
   "chat:moved": { id: string; newParentId: string | null };
   "chat:deleted": { id: string };
 
-  "message:typing": { chatId: string; deviceId: string; typing: boolean };
+  "message:typing": { chatId: string; deviceId: string; hostname?: string; typing: boolean };
   "message:receiving": { chatId: string; messageId: string; deviceId: string; receiving: boolean };
   "message:new": { chatId: string; message: ServerMessage };
   "message:edited": { messageId: string; newContent: MessageContent };

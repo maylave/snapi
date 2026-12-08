@@ -119,7 +119,7 @@ async function submit() {
   box-sizing: border-box;
   width: min(calc(100% - 24px), 460px);
   max-width: none;
-  max-height: calc(100dvh - 24px);
+  max-height: calc(var(--snapi-viewport-height, 100dvh) - 24px);
   margin: auto;
   padding: 0;
   overflow: auto;

@@ -23,7 +23,7 @@ const openEdit = () => {
 
 <template>
   <div
-    class="flex flex-col items-center text-center pt-1 pb-2 border-b border-white/5"
+    class="flex flex-col items-center text-center pt-1 pb-2 border-b border-(--menu-border)"
   >
     <!-- Аватарка с карандашом при наведении -->
     <div class="group relative mb-2.5 shadow-lg rounded-full">
@@ -46,11 +46,8 @@ const openEdit = () => {
       </button>
     </div>
 
-    <h2 class="text-base font-semibold text-white truncate max-w-full px-2">
+    <h2 class="text-base font-semibold truncate max-w-full px-2">
       {{ title }}
     </h2>
-    <p class="text-[11px] text-white/40 mt-0.5">
-      Локальная P2P комната • Активна
-    </p>
   </div>
 </template>

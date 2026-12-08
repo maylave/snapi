@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import { useRouter } from "vue-router";
+import { switchProfile } from "@/utils/profileSession";
 import { useModalStore } from "@/stores/appModal";
 
 import UiButton from "@/components/ui/UiButton.vue";
 
-const router = useRouter();
+
 const modal = useModalStore();
 const confirming = ref(false);
 const busy = ref(false);
@@ -16,14 +16,8 @@ async function signOut() {
   busy.value = true;
   error.value = "";
   try {
-    localStorage.removeItem("snapi_user_name");
-    await router.replace({ name: "start" });
-    if (router.currentRoute.value.name !== "start") {
-      error.value = "Не удалось открыть стартовый экран. Попробуйте ещё раз.";
-      return;
-    }
+    await switchProfile({ id: null });
     modal.close("settings");
-    window.location.reload();
   } catch {
     error.value = "Не удалось выйти из профиля. Попробуйте ещё раз.";
   } finally {
