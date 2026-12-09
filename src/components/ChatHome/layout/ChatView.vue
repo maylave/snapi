@@ -108,10 +108,10 @@ function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
   };
 }
 
-async function confirmRoute(create: boolean) {
+async function confirmRoute(create: boolean, selectedChatId?: string) {
   const pending = routePending.value;
   if (!pending || creatingChat.value || sending.value) return;
-  let id = create ? undefined : pending.plan.target?.id ?? pending.draft.chatId;
+  let id = create ? undefined : selectedChatId ?? pending.plan.target?.id ?? pending.draft.chatId;
   if (create) {
     creatingChat.value = true;
     try {
@@ -166,10 +166,17 @@ async function confirmRoute(create: boolean) {
           Подбирать чат
         </label>
         <div v-if="routePending" class="my-2 rounded-lg bg-(--menu-bg) p-2 text-sm text-on-surface">
-          <p>{{ routePending.plan.target ? 'Предложенный чат: ' + routePending.plan.target.path : 'Подходящий чат не определён' }}</p>
+          <p v-if="routePending.plan.target">Предложенный чат: {{ routePending.plan.target.path }}</p>
+          <p v-else-if="routePending.plan.alternatives.length">Подходят несколько чатов. Выберите один.</p>
+          <p v-else>Подходящий чат не определён</p>
           <p v-if="routeError" role="alert">{{ routeError }}</p>
           <div class="mt-1 flex flex-wrap gap-3">
-            <button v-if="routePending.plan.target || routePending.draft.chatId" type="button" class="underline"
+            <button v-for="candidate in routePending.plan.alternatives" :key="candidate.id"
+              type="button" class="underline" :disabled="creatingChat"
+              @click="confirmRoute(false, candidate.id)">
+              {{ candidate.path }}
+            </button>
+            <button v-if="routePending.plan.target || (routePending.draft.chatId && !routePending.plan.alternatives.length)" type="button" class="underline"
               :disabled="creatingChat" @click="confirmRoute(false)">
               {{ routePending.plan.target ? 'Отправить в предложенный чат' : 'Отправить в текущий чат' }}
             </button>

@@ -59,8 +59,11 @@ export function routeChat(text: string, attachments: string[], nodes: AppNode[])
   const second = ranked[1];
   const target = first && first.score >= 0.3 && first.score - (second?.score ?? 0) >= 0.14
     ? first : undefined;
+  const alternatives = target ? [] : ranked.filter(
+    candidate => candidate.score >= 0.3 && first && first.score - candidate.score < 0.14,
+  ).slice(0, 3);
   const titleWords = (text.match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 5);
   const title = Array.from(titleWords.join(" ") || attachments[0] || "Новый чат")
     .slice(0, 48).join("");
-  return { target, title };
+  return { target, alternatives, title };
 }
