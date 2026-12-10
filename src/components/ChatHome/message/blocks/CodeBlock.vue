@@ -16,6 +16,7 @@ type CodeBlock = Extract<Message["content"][number], { type: "code" }>;
 
 const props = defineProps<{
   block: CodeBlock;
+  onSaveText?: (text: string) => Promise<void>;
 }>();
 const modal = useModalStore();
 const PREVIEW_LINES = 5;
@@ -89,6 +90,7 @@ const openModalCode = () => {
     code: safeCode.value,
     title: title.value,
     language: language.value,
+    onSaveText: props.onSaveText,
   });
 };
 const actionBtn =

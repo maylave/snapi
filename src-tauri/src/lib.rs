@@ -9,6 +9,33 @@ use std::process::Command;
 use std::time::Duration;
 use tauri::Manager;
 
+/* Snapi AI quick capture is temporarily disabled.
+#[cfg(any(target_os = "windows", target_os = "linux"))]
+#[tauri::command]
+fn quick_shortcut(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+    if window.label() != "main" { return Ok(()); }
+    let manager = window.global_shortcut();
+    let key = "Ctrl+Shift+Space";
+    if enabled && !manager.is_registered(key) {
+        manager.on_shortcut(key, |app, _, event| {
+            if event.state == ShortcutState::Pressed {
+                if let Some(main) = app.get_webview_window("main") {
+                    let _ = main.unminimize();
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                    let _ = main.eval("window.dispatchEvent(new Event('snapi-quick'))");
+                }
+            }
+        }).map_err(|error| error.to_string())?;
+    } else if !enabled && manager.is_registered(key) {
+        manager.unregister(key).map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+*/
+
+
 fn workspace_templates_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     let root = if cfg!(debug_assertions) {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..")
@@ -410,6 +437,8 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
+    // #[cfg(any(target_os = "windows", target_os = "linux"))]
+    // let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
 
     #[cfg(windows)]
     let builder = builder.on_window_event(desktop_tray::hide_on_close);
@@ -417,6 +446,8 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
+            // #[cfg(any(target_os = "windows", target_os = "linux"))]
+            // quick_shortcut,
             list_workspace_templates,
             workspace_template,
             greet,

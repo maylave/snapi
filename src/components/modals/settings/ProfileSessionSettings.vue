@@ -3,6 +3,7 @@ import { ref } from "vue";
 import { switchProfile } from "@/utils/profileSession";
 import { useModalStore } from "@/stores/appModal";
 
+import ConfirmAction from "@/components/ui/ConfirmAction.vue";
 import UiButton from "@/components/ui/UiButton.vue";
 
 
@@ -11,8 +12,9 @@ const confirming = ref(false);
 const busy = ref(false);
 const error = ref("");
 
-async function signOut() {
-  if (busy.value) return;
+async function signOut(approved: boolean) {
+  confirming.value = false;
+  if (!approved || busy.value) return;
   busy.value = true;
   error.value = "";
   try {
@@ -28,11 +30,10 @@ async function signOut() {
 
 <template>
   <div class="flex flex-wrap items-center gap-2">
-    <UiButton v-if="!confirming" label="Выйти из профиля" @click="confirming = true" />
-    <template v-else>
-      <UiButton label="Подтвердить выход" :disabled="busy" @click="signOut" />
-      <UiButton label="Отмена" :disabled="busy" @click="confirming = false" />
-    </template>
+    <UiButton label="Выйти из профиля" :disabled="busy" @click="confirming = true" />
+    <ConfirmAction :open="confirming" title="Выйти из профиля?"
+      message="Чаты и файлы сохранятся на устройстве." confirm-label="Выйти" cancel-label="Отмена"
+      highlight="cancel" @decision="signOut" />
     <p v-if="error" role="alert" class="text-sm text-on-surface">{{ error }}</p>
   </div>
 </template>

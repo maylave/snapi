@@ -113,6 +113,8 @@ export function normalizeLanguage(langName: string): string {
 /**
  * Автоматически определяет язык программирования по коду
  */
+const cssDeclaration = /^(?:[.#[:*a-z][^{};=\n]*\{|@(?:media|supports|layer|keyframes)\b[^{}]*\{\s*[^{}]+\{)\s*(?:--[\w-]+|[a-z][\w-]*)\s*:\s*[^{}]+\}/i;
+
 export function detectCodeLanguage(code: string): string {
   const clean = code.trim();
   if (!clean) return "plaintext";
@@ -131,15 +133,14 @@ export function detectCodeLanguage(code: string): string {
   }
 
   // 2. HTML / XML
+  if (/^<\?xml\s/i.test(clean)) return "xml";
   if (
-    /<!DOCTYPE\s+html/i.test(clean) ||
-    /<html[\s>]/i.test(clean) ||
-    /<\/(div|span|p|a|ul|li|table|h[1-6]|button|form|input)>/i.test(clean) ||
-    /<(div|span|p|a|ul|li|button|form)\s+(class|id|style)=/i.test(clean)
+    /<!doctype\s+html\b/i.test(clean) ||
+    /^<(?:html|head|body|script|style|section|main|article|header|footer|form|input|img|br|link|meta)(?=[\s/>])/i.test(clean) ||
+    /^<([a-z][\w-]*)(?=[\s>])[\s\S]*<\/\1\s*>\s*$/i.test(clean)
   ) {
     return "html";
   }
-
   // 3. SQL
   if (
     /\b(SELECT\s+.+\s+FROM|INSERT\s+INTO\s+|UPDATE\s+.+\s+SET|DELETE\s+FROM|CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE)\b/i.test(
@@ -150,14 +151,7 @@ export function detectCodeLanguage(code: string): string {
   }
 
   // 4. CSS / SCSS
-  if (
-    /^[.#a-zA-Z0-9_\-\s,>+~:]+\s*\{[\s\S]*?(?:margin|padding|color|background|display|font-|border|flex|grid)[\s\S]*?\}/m.test(
-      clean,
-    )
-  ) {
-    return "css";
-  }
-
+  if (cssDeclaration.test(clean)) return "css";
   // 5. Bash / Shell
   if (
     clean.startsWith("#!/bin/") ||
@@ -258,10 +252,10 @@ export function detectCodeLanguage(code: string): string {
 }
 
 function looksLikeRawCode(text: string): boolean {
-  return /^(?:[\[{]["\s]|<!doctype|<\w+[\s>/]|#!|#include\s+<)/i.test(text) ||
+  return /^(?:[\[{]["\s]|<!doctype|<\?xml\s|<\w+[\s>/]|#!|#include\s+<)/i.test(text) ||
     /^(?:(?:export\s+)?(?:const|let|var)\s+\w+\s*(?::[^=\n]+)?=|(?:async\s+)?function\s+\w+\s*\(|console\.(?:log|warn|error|info)\(|(?:interface|type)\s+[A-Z]\w*\s*[={<]|(?:def|fn|func)\s+\w+\s*\(|print\s*\(|println!\(|package\s+\w+\s*\n)/.test(text) ||
     /^(?:SELECT\s+.+\s+FROM\s+\w+|INSERT\s+INTO\s+\w+|CREATE\s+TABLE\s+\w+)/i.test(text) ||
-    /^[.#]?[a-z][\w-]*\s*\{\s*[\w-]+\s*:/i.test(text) ||
+    cssDeclaration.test(text) ||
     /^(?:npm\s+(?:run|install|ci)\b|git\s+(?:status|clone|commit|push|pull)\b|(?:sudo|chmod|docker)\s+[-\w]+)/.test(text);
 }
 

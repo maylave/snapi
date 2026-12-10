@@ -4,6 +4,7 @@ import { computed, nextTick, reactive, watch, ref } from "vue";
 import { storeToRefs } from "pinia";
 import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
 import { useSettingsStore } from "@/stores/settings";
+import { markColors, useMessageMarks, type MarkColor } from "@/stores/messageMarks";
 import RoomMessage from "../message/RoomMessage.vue";
 import { useMessagesStore } from "@/stores/messages";
 import { useNodeStore } from "@/stores/node";
@@ -27,7 +28,7 @@ const nodeStore = useNodeStore();
 const contextMenu = useContextMenuStore();
 
 const { messages } = storeToRefs(messagesStore);
-const emit = defineEmits<{ ready: [chatId: string]; loadingOlder: [loading: boolean]; incomingActivity: []; selectSearchHit: [hit: HistorySearchHit] }>();
+const emit = defineEmits<{ searchMark: [query: string]; ready: [chatId: string]; loadingOlder: [loading: boolean]; incomingActivity: []; selectSearchHit: [hit: HistorySearchHit] }>();
 const isLoading = ref(true);
 const loadingOlderChats = reactive(new Set<string>());
 const loadingOlder = computed(() => loadingOlderChats.has(nodeStore.activeChatId));
@@ -57,8 +58,69 @@ async function loadOlder() {
   }
 }
 
+const marks = useMessageMarks();
+const selection = reactive(new Set<string>());
+const editingMark = ref<Message>();
+const tagsInput = ref("");
+const knownTags = computed(() => {
+  const active = new Set(tagsInput.value.toLocaleLowerCase().split(/[\s,#]+/u));
+  const all = Object.values(marks.entries).flatMap(mark => [...mark.tags, ...(mark.inlineTags ?? [])]);
+  return [...new Set(all)].filter(tag => !active.has(tag)).slice(0, 8);
+});
+const colorInput = ref<MarkColor | undefined>();
+const markError = ref("");
+
+watch(() => nodeStore.activeChatId, () => {
+  selection.clear();
+  editingMark.value = undefined;
+  markError.value = "";
+});
+
+function toggleSelection(id: string) {
+  if (selection.has(id)) selection.delete(id);
+  else selection.add(id);
+}
+
+function persistMarks(items: Message[], patch: Parameters<typeof marks.update>[1]) {
+  try {
+    marks.update(items, patch);
+    markError.value = "";
+    return true;
+  } catch {
+    markError.value = "Не удалось сохранить отметки на устройстве.";
+    return false;
+  }
+}
+
+function editMarks(message: Message) {
+  const mark = marks.entries[message.id];
+  tagsInput.value = mark?.tags.join(" ") || "";
+  colorInput.value = mark?.color;
+  editingMark.value = message;
+}
+function saveMarks() {
+  if (!editingMark.value) return;
+  const tags = [...new Set(tagsInput.value.normalize("NFC").toLocaleLowerCase().split(/[\s,#]+/u).filter(Boolean))];
+  if (persistMarks([editingMark.value], { tags, color: colorInput.value })) editingMark.value = undefined;
+}
+function selectOnClick(event: MouseEvent, message: Message) {
+  if (!selection.size) return;
+  event.preventDefault();
+  event.stopPropagation();
+  toggleSelection(message.id);
+}
+function favoriteSelection() {
+  if (persistMarks(currentMessages.value.filter(item => selection.has(item.id)), { favorite: true })) selection.clear();
+}
+
 function handleContextMenu(event: MouseEvent, message: Message) {
+  const favorite = !!marks.entries[message.id]?.favorite;
   const handlers = {
+    selected: selection.has(message.id),
+    favorite,
+    onSelect: () => toggleSelection(message.id),
+    onFavorite: () => persistMarks([message], { favorite: !favorite }),
+    onMarks: () => editMarks(message),
     onForward: (msg: Message) => useModalStore().open("forward-message", msg),
     onReply: (msg: Message) => {
       messagesStore.startReplyMessage(msg);
@@ -197,7 +259,38 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
     class="flex flex-col min-h-full gap-3 relative" :class="searching ? 'justify-start' : 'justify-end'"
     @click="contextMenu.close"
   >
-    <!-- Скелетная анимация загрузки -->
+    <p v-if="markError" role="alert">{{ markError }}</p>
+    <div v-if="selection.size" class="sticky top-2 z-20 flex flex-wrap items-center gap-3 self-center rounded-xl bg-(--menu-bg) px-4 py-2 text-sm">
+      <span>Выбрано {{ selection.size }}</span>
+      <button type="button" @click="favoriteSelection">В избранное</button>
+      <button type="button" @click="selection.clear()">Отмена</button>
+    </div>
+    <Teleport to="body">
+      <div v-if="editingMark" class="fixed inset-0 z-[100] grid place-items-center bg-black/50 p-4" @click.self="editingMark = undefined">
+        <form role="dialog" aria-modal="true" aria-label="Цвет и теги" class="grid w-full max-w-[360px] gap-4 rounded-xl border border-(--menu-border) bg-(--menu-bg) p-5 text-on-surface"
+          @submit.prevent="saveMarks" @keydown.esc.stop="editingMark = undefined">
+          <h2 class="font-semibold">Цвет и теги</h2>
+          <label class="grid gap-1 text-sm">Теги через пробел
+            <input v-model="tagsInput" autofocus placeholder="#работа #идея" class="rounded-lg border border-(--menu-border) bg-transparent p-2" />
+          </label>
+          <div v-if="knownTags.length" class="flex flex-wrap gap-1">
+            <button v-for="tag in knownTags" :key="tag" type="button" class="rounded-lg bg-(--color-surface-container-high) px-2 py-1 text-xs" @click="tagsInput += ' #' + tag">#{{ tag }}</button>
+          </div>
+          <fieldset class="flex flex-wrap items-center gap-2">
+            <legend class="mb-1 text-sm">Цвет сообщения</legend>
+            <button type="button" :aria-pressed="!colorInput" @click="colorInput = undefined">Без цвета</button>
+            <button v-for="(color, id) in markColors" :key="id" type="button" :aria-label="color.label" :title="color.label"
+              :aria-pressed="colorInput === id" class="size-7 rounded-full" :class="{ 'ring-2 ring-current ring-offset-2': colorInput === id }"
+              :style="{ backgroundColor: color.value }" @click="colorInput = id" />
+          </fieldset>
+          <p v-if="markError" role="alert">{{ markError }}</p>
+          <div class="flex justify-end gap-4 text-sm">
+            <button type="button" @click="editingMark = undefined">Отмена</button>
+            <button class="font-semibold text-accent">Сохранить</button>
+          </div>
+        </form>
+      </div>
+    </Teleport>
     <section v-if="searching" class="grid content-start gap-2 self-stretch" aria-label="Поиск по истории чата">
       <p v-if="searchError || searchLoading || !searchHits.length" role="status" class="px-3 py-2 text-sm text-on-surface-variant">
         {{ searchError || (searchLoading ? "Ищем в истории чата…" : "Совпадений в этом чате нет") }}
@@ -249,6 +342,9 @@ const groupedByDay = computed<MessageDateGroup[]>(() => {
             v-for="message in group.messages"
             :key="message.id"
             :message="message"
+            :selected="selection.has(message.id)"
+            @click.capture="selectOnClick($event, message)"
+            @search-mark="emit('searchMark', $event)"
             @contextmenu="handleContextMenu"
           />
         </div>

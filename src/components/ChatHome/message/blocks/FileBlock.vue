@@ -8,6 +8,7 @@ import { isTauri } from "@tauri-apps/api/core";
 
 import {
   FileText,
+  FileCode2,
   Download,
   Check,
   X,
@@ -16,7 +17,9 @@ import {
 } from "lucide-vue-next";
 
 import { api } from "@/api/client";
-import { attachmentDownloadUrl, fileUrl } from "@/api/files";
+import { attachmentDownloadUrl, attachmentFileName, fileUrl } from "@/api/files";
+import { getChatFileViewer } from "@/config/chatFileViewers";
+import { useModalStore } from "@/stores/appModal";
 import type { Message } from "@/types/message";
 
 type FileBlockType = Extract<
@@ -26,7 +29,64 @@ type FileBlockType = Extract<
 
 const props = defineProps<{
   block: FileBlockType;
+  onSaveText?: (text: string) => Promise<void>;
 }>();
+
+const modal = useModalStore();
+const viewer = computed(() => getChatFileViewer(props.block.name));
+const previewing = ref(false);
+const previewError = ref("");
+let previewController: AbortController | undefined;
+
+async function requestAttachment(
+  url: string,
+  fileId: string | undefined,
+  signal: AbortSignal,
+  method = "GET",
+) {
+  const request = () => fetch(url, { method, signal, cache: "no-store" });
+  let response = await request();
+  if (response.status !== 404 || !fileId) return response;
+
+  const result = await api.request("file:recover", { fileId });
+  for (let attempt = 0; result.requested && attempt < 8 && response.status === 404; attempt++) {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    signal.throwIfAborted();
+    await response.body?.cancel();
+    response = await request();
+  }
+  return response;
+}
+
+async function openFile() {
+  const { fileId, url, name } = props.block;
+  const openViewer = viewer.value;
+  const onSaveText = props.onSaveText;
+  if (!openViewer) return downloadFile();
+  if (!url || previewing.value) return;
+
+  const request = new AbortController();
+  previewController = request;
+  previewing.value = true;
+  previewError.value = "";
+  const previousModal = modal.activeId;
+
+  try {
+    const response = await requestAttachment(
+      attachmentDownloadUrl(fileId ? fileUrl(fileId) : url), fileId, request.signal,
+    );
+    if (!response.ok) throw new Error("Не удалось получить файл для просмотра");
+    const { id, payload } = await openViewer.open(response, name);
+    if (!request.signal.aborted && modal.activeId === previousModal) modal.open(id, { ...payload, onSaveText });
+  } catch (error) {
+    if (!request.signal.aborted) {
+      previewError.value = error instanceof Error ? error.message : "Не удалось открыть файл";
+    }
+  } finally {
+    previewing.value = false;
+    previewController = undefined;
+  }
+}
 
 // ========================================
 // DOWNLOAD STATE
@@ -110,7 +170,7 @@ const statusText = computed(() => {
       return downloadError.value || "Ошибка скачивания";
 
     default:
-      return props.block.size || "Файл";
+      return [viewer.value?.label.toUpperCase(), props.block.size].filter(Boolean).join(" · ") || "Файл";
   }
 });
 
@@ -142,6 +202,7 @@ const downloadFile = async (): Promise<void> => {
 
   resetState();
   downloadError.value = "";
+  previewError.value = "";
   const fileId = props.block.fileId;
   const url = attachmentDownloadUrl(fileId ? fileUrl(fileId) : props.block.url);
 
@@ -154,21 +215,10 @@ const downloadFile = async (): Promise<void> => {
 
   try {
 
-    const request = () => fetch(url, {
-      method: useNativeDownload && fileId ? "HEAD" : "GET",
-      signal: currentController.signal,
-      cache: "no-store",
-    });
-    let response = await request();
-    if (response.status === 404 && fileId) {
-      downloadError.value = "Файла нет на этом устройстве";
-      const result = await api.request("file:recover", { fileId });
-      for (let attempt = 0; result.requested && attempt < 8 && response.status === 404; attempt++) {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        if (currentController.signal.aborted) return;
-        response = await request();
-      }
-    }
+    const response = await requestAttachment(
+      url, fileId, currentController.signal, useNativeDownload && fileId ? "HEAD" : "GET",
+    );
+    currentController.signal.throwIfAborted();
     if (!response.ok) {
       if (response.status === 404) downloadError.value = "Нет копии файла. Попросите отправить его заново";
       throw new Error(`HTTP ${response.status}`);
@@ -179,7 +229,7 @@ const downloadFile = async (): Promise<void> => {
       if (currentController.signal.aborted) return;
       const link = document.createElement("a");
       link.href = url;
-      link.download = props.block.name;
+      link.download = attachmentFileName(response, props.block.name);
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -245,7 +295,7 @@ const downloadFile = async (): Promise<void> => {
     const link = document.createElement("a");
 
     link.href = blobUrl;
-    link.download = props.block.name;
+    link.download = attachmentFileName(response, props.block.name);
 
     document.body.appendChild(link);
 
@@ -300,6 +350,7 @@ const cancelDownload = (): void => {
 // ========================================
 
 onBeforeUnmount(() => {
+  previewController?.abort();
 
   controller?.abort();
 
@@ -326,8 +377,8 @@ onBeforeUnmount(() => {
 
     <button
       type="button"
-      :disabled="!block.url || isDownloading"
-      :aria-label="`Скачать ${block.name}`"
+      :disabled="!block.url || isDownloading || previewing"
+      :aria-label="viewer ? `Открыть ${block.name}` : `Скачать ${block.name}`"
       class="
         flex size-10 shrink-0
         items-center justify-center
@@ -340,23 +391,23 @@ onBeforeUnmount(() => {
         disabled:cursor-default
         motion-reduce:transition-none
       "
-      @click.stop="downloadFile"
+      @click.stop="openFile"
     >
-      <FileText class="file-card-icon size-5" />
+      <component :is="viewer ? FileCode2 : FileText" class="file-card-icon size-5" />
     </button>
 
     <!-- FILE INFORMATION -->
 
     <button
       type="button"
-      :disabled="!block.url || isDownloading"
+      :disabled="!block.url || isDownloading || previewing"
       class="
         flex min-w-0 flex-1 flex-col
         gap-1 text-left
         cursor-pointer
         disabled:cursor-default
       "
-      @click.stop="downloadFile"
+      @click.stop="openFile"
     >
 
       <span
@@ -394,7 +445,7 @@ onBeforeUnmount(() => {
             state === 'error'
         }"
       >
-        {{ statusText }}
+        {{ previewing ? 'Открываем файл…' : previewError || statusText }}
       </span>
 
     </button>

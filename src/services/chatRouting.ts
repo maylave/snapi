@@ -27,7 +27,14 @@ function features(text: string) {
   return tokens;
 }
 
-export function routeChat(text: string, attachments: string[], nodes: AppNode[]) {
+export type ChatMemory = Record<string, string[]>;
+
+export function learnChat(memory: ChatMemory, chatId: string, text: string) {
+  const prior = memory[chatId] ?? [];
+  memory[chatId] = [...new Set([...features(text), ...prior])].slice(0, 384);
+}
+
+export function routeChat(text: string, attachments: string[], nodes: AppNode[], memory: ChatMemory = {}) {
   const message = features([text, ...attachments].join(" "));
   const byId = new Map(nodes.map(node => [node.id, node]));
   const candidates = nodes.filter(node => node.type === "chat");
@@ -44,10 +51,12 @@ export function routeChat(text: string, attachments: string[], nodes: AppNode[])
     }
     const labelFeatures = features(chat.label);
     const folderFeatures = features(path.slice(0, -1).join(" "));
+    const learned = new Set(memory[chat.id] ?? []);
     let activation = 0;
     for (const token of message) {
       const weight = token.startsWith("#") ? 0.35 : 1;
       if (labelFeatures.has(token)) activation += weight;
+      else if (learned.has(token)) activation += weight * 0.7;
       else if (folderFeatures.has(token)) activation += weight * 0.4;
     }
     // A linear output neuron per chat. Its weights come from the current chat tree.

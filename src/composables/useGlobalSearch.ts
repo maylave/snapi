@@ -152,7 +152,10 @@ export function highlightText(
 	}))
 }
 
+import { useMessageMarks } from "@/stores/messageMarks"
+
 export function useGlobalSearch() {
+	const marks = useMessageMarks()
 	const deviceNames = useDeviceNamesStore()
 	const nodeStore = useNodeStore()
 	const messagesStore = useMessagesStore()
@@ -893,6 +896,21 @@ export function useGlobalSearch() {
 	// Сгруппированные результаты по категориям
 	const groupedResults = computed<SearchCategoryGroup[]>(() => {
 		const groups: SearchCategoryGroup[] = []
+		const term = cleanTerm.value.toLocaleLowerCase()
+		if ((term.startsWith('#') || term === '★') && historySource.value !== 'network' &&
+			['all', 'message'].includes(activeScope.value) && historyKind.value === 'all' && !historyDevice.value) {
+			const after = historyAfter.value ? new Date(historyAfter.value + 'T00:00:00').getTime() : 0
+			const before = historyBefore.value ? new Date(historyBefore.value + 'T23:59:59.999').getTime() : Infinity
+			const items = marks.search(historyChat.value, term)
+				.filter(hit => (hit.at ?? 0) >= after && (hit.at ?? 0) <= before)
+				.map(hit => ({
+					id: 'marked-' + hit.id, type: 'message' as const,
+					title: nodeStore.nodes.find(node => node.id === hit.chatId)?.label || 'Сообщение',
+					subtitle: hit.preview, icon: Quote,
+					action: () => { void openHistoryHit(hit) },
+				}))
+			if (items.length) groups.push({ type: 'message', category: 'Отмеченные сообщения', items })
+		}
 		if (historyHits.value.length) {
 			const items = historyHits.value.map(hit => ({
 				id: ['history', hit.deviceId ?? 'local', hit.chatId, hit.id].join('/'),

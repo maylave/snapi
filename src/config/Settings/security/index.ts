@@ -1,4 +1,5 @@
 import type { SettingDefinition } from "@/types/settings";
+import AttachmentStorageSettings from "@/components/modals/settings/AttachmentStorageSettings.vue";
 import UiToggle from "@/components/ui/UiToggle.vue";
 import AppLockSettings from "@/components/modals/settings/AppLockSettings.vue";
 import ProfileSessionSettings from "@/components/modals/settings/ProfileSessionSettings.vue";
@@ -89,4 +90,18 @@ export const securitySettings: SettingDefinition[] = [
     statusComponent: ProfileSessionSettings,
   },
   ...retentionSettings,
+  {
+    id: "attachment_folder",
+    label: "Папка для входящих вложений",
+    description: "Дополнительная копия новых сохранённых файлов и изображений. Пустое поле отключает копирование в отдельную папку.",
+    type: "toggle", defaultValue: false, category: "security", group: "Локальное хранение",
+    statusComponent: AttachmentStorageSettings, statusProps: { control: "folder" },
+  },
+  {
+    id: "attachment_failures",
+    label: "Неудачные передачи",
+    description: "Последние причины отказа или прерывания передачи на этом устройстве.",
+    type: "toggle", defaultValue: false, category: "security", group: "Локальное хранение",
+    statusComponent: AttachmentStorageSettings, statusProps: { control: "history" },
+  },
 ];

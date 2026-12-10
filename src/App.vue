@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { watch } from "vue";
 import { RouterView, useRoute } from "vue-router";
+// import QuickCapture from "@/components/ChatHome/layout/QuickCapture.vue";
 import AppLockScreen from "@/components/ui/AppLockScreen.vue";
 import { useAppLockStore } from "@/stores/appLock";
 import { useModalStore } from "@/stores/appModal";
@@ -26,4 +27,5 @@ useGlobalHotkeys();
 <template>
   <AppLockScreen v-if="lock.locked && route.name !== 'notification' && route.name !== 'installer'" />
   <RouterView v-else />
+  <!-- <QuickCapture v-if="route.name === 'home' || route.name === 'plugin'" /> -->
 </template>

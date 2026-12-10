@@ -1,3 +1,4 @@
+import { attachmentFolder, setAttachmentFolder, transferFailures } from "../services/attachmentStorage.js";
 import { getLocalRetention, setLocalRetention } from "../services/localRetention.js";
 import { peerAccess, setPeerAccess } from "../network/peerAccess.js";
 // src/api/deviceHandlers.ts
@@ -5,8 +6,9 @@ import { getDiagnostics, logDiagnostic } from "../services/diagnostics.js";
 import { setTimeout as delay } from "node:timers/promises";
 import type { WebSocket } from "ws";
 import { createHash } from "node:crypto";
-import { isIP } from "node:net";
-import { networkInterfaces } from "node:os";
+import { BlockList, isIP } from "node:net";
+import { lookup } from "node:dns/promises";
+import { hostname, networkInterfaces } from "node:os";
 import { searchForDevices, listNearbyDevices } from "../network/DeviceDiscoverer.js";
 import { appServer } from "./AppServer.js";
 import { chatsReferencingFile } from "../repositories/MessageRepository.js";
@@ -14,6 +16,10 @@ import { isGroupChat } from "../network/groupChats.js";
 import { peerCanAccessChat } from "../network/peerAccess.js";
 import { UserController } from "../controllers/UserController.js";
 import { connectToPeer, activeDeviceSockets, activeTransferAt, sendTextToDevice } from "../network/NetworkManager.js";
+
+const tailscaleAddresses = new BlockList();
+tailscaleAddresses.addSubnet("100.64.0.0", 10, "ipv4");
+tailscaleAddresses.addSubnet("fd7a:115c:a1e0::", 48, "ipv6");
 
 export interface DeviceTransferConfig {
   syncAllMessages: boolean;
@@ -42,6 +48,9 @@ export function getDeviceTransferConfig(): DeviceTransferConfig {
 }
 
 export function registerDeviceHandlers(userController: UserController, getPeerPort: () => number | undefined, onTrustChange: (id:string, trusted:boolean) => void, myDeviceId: string, createContactChat: (id: string, name: string) => Promise<void>, identifyPeer: (socket: WebSocket) => string | undefined, getDeviceHostname: (id: string) => string | undefined) {
+  appServer.register("attachment:folder:get", async () => ({ directory: attachmentFolder() }));
+  appServer.register("attachment:folder:set", async data => ({ directory: setAttachmentFolder(data?.directory) }));
+  appServer.register("attachment:failures", async () => transferFailures());
   appServer.register("device:list", async () => (await userController.listDevices()).map(device => ({
     ...device, hostname: getDeviceHostname(device.deviceId), access: peerAccess(device.deviceId), connected: activeDeviceSockets.get(device.deviceId)?.readyState === 1,
     transferring: device.status === "trusted" && Date.now() - (activeTransferAt.get(activeDeviceSockets.get(device.deviceId)!) ?? 0) < 4500,
@@ -94,6 +103,8 @@ export function registerDeviceHandlers(userController: UserController, getPeerPo
   appServer.register("device:nearby", listNearbyDevices);
   appServer.register("device:logs", getDiagnostics);
   appServer.register("device:diagnostics", () => ({
+    deviceId: myDeviceId,
+    hostname: hostname(),
     peerPort: getPeerPort(),
     addresses: Object.values(networkInterfaces()).flat().flatMap(item =>
       item && !item.internal && item.family === "IPv4" ? [item.address] : []),
@@ -117,24 +128,77 @@ export function registerDeviceHandlers(userController: UserController, getPeerPo
     return { success: true };
   });
 
-  appServer.register(
-    "device:connect",
-    async (data: { ip: string; port: number }) => {
-      if (!data || !isIP(data.ip) || !Number.isInteger(data.port) || data.port < 1 || data.port > 65535) {
-        throw new Error("Введите IP-адрес и порт устройства.");
+  appServer.register("device:connect", async (data: {
+    ip?: string; port?: number; name?: string; deviceId?: string; addresses?: string[]; tailscaleHost?: string;
+  }) => {
+    const tailscaleHost = typeof data?.tailscaleHost === "string" ? data.tailscaleHost.trim().toLowerCase() : "";
+    const name = !tailscaleHost && typeof data?.name === "string" ? data.name.trim().toLowerCase() : "";
+    const expected = typeof data?.deviceId === "string" && /^[0-9a-f-]{36}$/i.test(data.deviceId) ? data.deviceId : undefined;
+    if (data?.deviceId && !expected) throw new Error("Некорректный код устройства.");
+    let discovered = listNearbyDevices().filter(peer => expected ? peer.deviceId === expected :
+      !!name && [peer.hostname, peer.username].some(value => value?.toLowerCase() === name));
+    if (name && !discovered.length) {
+      searchForDevices();
+      for (let attempt = 0; attempt < 8 && !discovered.length; attempt++) {
+        await delay(250);
+        discovered = listNearbyDevices().filter(peer =>
+          [peer.hostname, peer.username].some(value => value?.toLowerCase() === name));
       }
-      const socket = await connectToPeer(data.ip, data.port);
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const id = identifyPeer(socket);
-        if (id) {
-          const device = (await userController.listDevices()).find(item => item.deviceId === id);
-          if (device) return { success: true, device };
-        }
-        await delay(50);
+    }
+    if (name && discovered.length !== 1) throw new Error(discovered.length
+      ? "Найдено несколько устройств с этим именем. Используйте QR-код."
+      : "Устройство с таким именем не обнаружено. Проверьте, что Snapi открыт на обоих устройствах.");
+    const id = expected ?? discovered[0]?.deviceId;
+    const known = id && activeDeviceSockets.get(id);
+    if (known && known.readyState === 1) {
+      const device = (await userController.listDevices()).find(item => item.deviceId === id);
+      if (device) return { success: true, device, endpoint: known.url || undefined };
+    }
+    const candidates = new Map<string, {ip: string; port: number}>();
+    function add(ip: unknown, port: unknown) {
+      if (typeof ip !== "string" || !isIP(ip) || typeof port !== "number" ||
+          !Number.isInteger(port) || port < 1 || port > 65535) return;
+      candidates.set(ip + "/" + port, {ip, port});
+    }
+    if (tailscaleHost) {
+      if (!Number.isInteger(data.port) || data.port! < 1 || data.port! > 65535) throw new Error("Введите P2P-порт второго Snapi.");
+      if (!isIP(tailscaleHost) && !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(tailscaleHost)) {
+        throw new Error("Введите IP Tailscale или имя MagicDNS.");
       }
-      return { success: true };
-    },
-  );
+      const resolved = isIP(tailscaleHost) ? [{ address: tailscaleHost, family: isIP(tailscaleHost) }] :
+        await lookup(tailscaleHost, { all: true }).catch(() => []);
+      for (const { address, family } of resolved) {
+        if (tailscaleAddresses.check(address, family === 6 ? "ipv6" : "ipv4")) add(address, data.port);
+      }
+      if (!candidates.size) throw new Error("Адрес Tailscale не найден. Проверьте подключение к VPN и имя MagicDNS.");
+    } else {
+      for (const peer of discovered) for (const address of peer.addresses) add(address, peer.port);
+      add(data?.ip, data?.port);
+      if (Array.isArray(data?.addresses)) for (const address of data.addresses.slice(0, 8)) add(address, data.port);
+    }
+    if (!candidates.size) throw new Error("Введите имя в сети или IP-адрес и порт.");
+    let winner: Awaited<ReturnType<typeof connectToPeer>> | undefined;
+    try {
+      return await Promise.any([...candidates.values()].slice(0, 8).map(async ({ip, port}) => {
+        const socket = await connectToPeer(ip, port);
+        try {
+          for (let attempt = 0; attempt < 40 && !winner; attempt++) {
+            const peerId = identifyPeer(socket);
+            if (peerId && id && peerId !== id) break;
+            if (peerId) {
+              const device = (await userController.listDevices()).find(item => item.deviceId === peerId);
+              if (device && !winner && activeDeviceSockets.get(peerId)?.readyState === 1) {
+                winner = socket;
+                return { success: true, device, endpoint: "ws://" + (ip.includes(":") ? "[" + ip + "]" : ip) + ":" + port };
+              }
+            }
+            await delay(50);
+          }
+          throw new Error("No matching Snapi device");
+        } finally { if (winner !== socket) socket.close(); }
+      }));
+    } catch { throw new Error("Ни один адрес не ответил. Проверьте, что Snapi запущен, сеть не изолирует устройства, а брандмауэр разрешает Snapi."); }
+  });
 
   appServer.register(
     "device:config:update",

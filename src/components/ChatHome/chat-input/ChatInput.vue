@@ -1,5 +1,6 @@
 <!-- src/components/ChatHome/chat-input/ChatInput.vue -->
 <script setup lang="ts">
+import { useMessageMarks } from "@/stores/messageMarks";
 import { computed } from "vue";
 import {
   Plus,
@@ -20,6 +21,7 @@ import { useChatInput } from "@/composables/useChatInput";
 import { useMessagesStore } from "@/stores/messages";
 import { useInputStore } from "@/stores/input";
 import type { ChatAttachment } from "@/config/chatInput";
+import { chatTextFileThreshold, getChatFileViewer } from "@/config/chatFileViewers";
 import { useModalStore } from "@/stores/appModal";
 import { pluginRegistry } from "@/services/plugins/ComponentRegistry";
 
@@ -40,6 +42,18 @@ const emit = defineEmits<{
 const modal = useModalStore();
 const messagesStore = useMessagesStore();
 const inputStore = useInputStore();
+const marks = useMessageMarks();
+const tagSuggestions = computed(() => {
+  const match = inputStore.text.match(/(?:^|\s)#([\p{L}\p{N}_-]*)$/u);
+  if (!match) return [];
+  const prefix = match[1]!.normalize("NFC").toLocaleLowerCase();
+  const known = Object.values(marks.entries).flatMap(mark => [...mark.tags, ...(mark.inlineTags ?? [])]);
+  return [...new Set(known)].filter(tag => tag.startsWith(prefix) && tag !== prefix).slice(0, 6);
+});
+function completeTag(tag: string) {
+  inputStore.setText(inputStore.text.replace(/#[\p{L}\p{N}_-]*$/u, () => "#" + tag + " "));
+  textareaRef.value?.focus();
+}
 
 const {
   textareaRef,
@@ -110,6 +124,7 @@ function addFiles(files: File[]) {
   for (const file of files) {
     inputStore.addAttachment({
       id: crypto.randomUUID(), kind: "file", title: file.name, file,
+      subtitle: getChatFileViewer(file.name)?.label.toUpperCase(),
     });
   }
 }
@@ -426,6 +441,9 @@ const onPanelConfirm = (payload: any) => {
       />
     </Transition>
 
+    <div v-if="tagSuggestions.length" class="mb-2 flex flex-wrap gap-1" aria-label="Подсказки тегов">
+      <button v-for="tag in tagSuggestions" :key="tag" type="button" class="rounded-lg bg-(--menu-bg) px-2 py-1 text-xs text-accent" @mousedown.prevent @click="completeTag(tag)">#{{ tag }}</button>
+    </div>
     <!-- 3. ТРЕЙ ВЫБРАННЫХ ВЛОЖЕНИЙ -->
     <Transition name="picker">
       <div
@@ -571,6 +589,9 @@ const onPanelConfirm = (payload: any) => {
             rows="1"
             class="ci-textarea w-full bg-transparent focus:outline-none leading-relaxed resize-none overflow-y-auto break-words whitespace-pre-wrap"
           ></textarea>
+          <span v-if="inputStore.text.trim().length > chatTextFileThreshold" class="text-xs text-on-surface-variant">
+            Будет отправлено файлом message.txt
+          </span>
         </div>
 
         <button

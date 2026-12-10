@@ -5,7 +5,9 @@ import { peerAccess, peerCanAccessChat } from "./peerAccess.js";
 // handlers.ts
 import { logDiagnostic } from "../services/diagnostics.js";
 import { recordPeerTraffic } from "./NetworkManager.js";
-import { FileManager } from "./FileManager.js";
+import { activeDeviceSockets } from "./NetworkManager.js";
+import { recordTransferFailure } from "../services/attachmentStorage.js";
+import { FileManager, isFileSizeAllowed } from "./FileManager.js";
 import { MessageController } from "../controllers/MessageController.js";
 import { ChatController } from "../controllers/ChatController.js";
 import { isChatAllowedForSync, requestDeviceHistory } from "../api/deviceHandlers.js";
@@ -119,13 +121,45 @@ export async function handleTextPacket(
     return;
   }
 
+  if (message.type === "FILE_DECISION" || message.type === "FILE_RECEIPT") {
+    FileManager.handleDecision(ws, message, chatId => !!chatId && isChatAllowedForSync(chatId) && peerCanAccessChat(peerId, chatId));
+    return;
+  }
+  if (message.type === "FILE_REJECTED") {
+    FileManager.legacyRejected(message.fileName, peerId, message.reason);
+    return;
+  }
+  if (message.type === "FILE_OFFER") {
+    const meta = message.meta;
+    if (typeof meta?.fileId !== "string" || !/^[0-9a-f-]{36}$/i.test(meta.fileId) ||
+        typeof meta.fileName !== "string" || !Number.isSafeInteger(meta.fileSize) || meta.fileSize < 0 ||
+        typeof meta.chatId !== "string") return;
+    const allowed = peerCanAccessChat(peerId, meta.chatId) && isChatAllowedForSync(meta.chatId);
+    const decision = !allowed ? "access" : FileManager.hasFile(meta.fileId, meta.fileSize) ? "cached" :
+      !isFileSizeAllowed(meta.fileSize).allowed || meta.fileSize > 100 * 1024 * 1024 ? "size" : "want";
+    if (decision === "size" || decision === "access") recordTransferFailure({
+      fileId: meta.fileId, fileName: meta.fileName.slice(0, 240), direction: "download", deviceId: peerId,
+      chatId: meta.chatId, reason: decision === "size" ? "Файл превышает лимит приёма." : "Доступ к чату ограничен.",
+    });
+    ws.send(JSON.stringify({ type: "FILE_DECISION", fileId: meta.fileId, chatId: meta.chatId, decision }));
+    return;
+  }
+
   if (message.type === "FILE_INCOMING") {
     const chatId = message.meta?.chatId;
-    if (isGroupChat(chatId) || scope.mode !== "all") {
-      if (!message.meta?.fileId || !peerCanAccessChat(peerId, chatId)) return;
+    if ((typeof chatId === "string" && !isChatAllowedForSync(chatId)) ||
+        ((isGroupChat(chatId) || scope.mode !== "all") && (!message.meta?.fileId || !peerCanAccessChat(peerId, chatId)))) {
+      if (message.meta?.negotiated) {
+        ws.send(JSON.stringify({ type: "FILE_RECEIPT", fileId: message.meta.fileId, chatId, decision: "error" }));
+      } else if (typeof message.meta?.fileName === "string") {
+        ws.send(JSON.stringify({ type: "FILE_REJECTED", fileName: message.meta.fileName.slice(0, 240), reason: "ACCESS_DENIED" }));
+      }
+      return;
     }
     const accepted = FileManager.expectFile(ws, { ...message.meta, deviceId: peerId });
-    if (!accepted) {
+    if (!accepted && message.meta?.negotiated) {
+      ws.send(JSON.stringify({ type: "FILE_RECEIPT", fileId: message.meta.fileId, chatId, decision: "error" }));
+    } else if (!accepted) {
       ws.send(
         JSON.stringify({
           type: "FILE_REJECTED",
@@ -176,10 +210,19 @@ export async function handleTextPacket(
   }
 }
 
-export async function handleBinaryPacket(ws: any, buffer: Buffer, peerId: string) {
+export async function handleBinaryPacket(ws: any, buffer: Buffer, peerId: string, myDeviceId: string) {
   const savedMeta = FileManager.receiveBinary(ws, buffer, meta => isGroupChat(meta.chatId) ? peerCanAccessChat(peerId, meta.chatId) : peerAccess(peerId).mode === "all" || peerCanAccessChat(peerId, meta.chatId));
   const sender = ws.deviceId || "unknown-device";
 
+  if (savedMeta?.negotiated && savedMeta.fileId && isGroupChat(savedMeta.chatId)) {
+    const group = groupFor(savedMeta.chatId);
+    if (group?.owner === myDeviceId) {
+      for (const id of group.peers) {
+        const socket = activeDeviceSockets.get(id);
+        if (id !== peerId && socket) FileManager.sendMessageFiles(socket, { blocks: [{ fileId: savedMeta.fileId }] }, savedMeta.chatId, savedMeta.quiet);
+      }
+    }
+  }
   if (savedMeta) {
     console.log(
       `[Network] Файл ${savedMeta.fileName} от ${sender} успешно загружен в кэш.`,

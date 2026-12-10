@@ -35,6 +35,16 @@ export interface MessageContent {
 }
 
 /** Сообщение в том виде, в каком его отдаёт бек. Сверь поля со схемой таблицы messages */
+export interface AttachmentFailure {
+  fileId?: string;
+  fileName: string;
+  chatId?: string;
+  deviceId?: string;
+  direction: "upload" | "download";
+  reason: string;
+  at: number;
+}
+
 export interface LocalRetention {
   enabled: boolean;
   messages: boolean;
@@ -127,16 +137,19 @@ export interface ApiActions {
   "device:relationship:set": { req: { deviceId: string; kind: "personal" | "contact"; reply?: boolean }; res: { chatId?: string } };
   "device:nearby": { req: void; res: {deviceId:string; hostname:string; username?:string; ip:string; port:number}[] };
   "device:logs": { req: void; res: { at: string; event: string; detail: string }[] };
-  "device:diagnostics": { req: void; res: {peerPort?:number; addresses:string[]} };
+  "device:diagnostics": { req: void; res: {deviceId?:string; hostname?:string; peerPort?:number; addresses:string[]} };
   "device:access:set": { req: { deviceId: string; mode: "none" | "all" | "chat"; chatId?: string; minutes: number }; res: { success: boolean } };
+  "attachment:folder:get": { req: void; res: { directory: string } };
+  "attachment:folder:set": { req: { directory: string }; res: { directory: string } };
+  "attachment:failures": { req: void; res: AttachmentFailure[] };
   "device:retention:get": { req: void; res: LocalRetention };
   "device:retention:set": { req: Partial<LocalRetention>; res: LocalRetention };
   "device:list": { req: void; res: DeviceInfo[] };
   "device:discover": { req: void; res: { success: boolean } };
   "device:syncNow": { req: void; res: { success: boolean } };
   "device:connect": {
-    req: { ip: string; port: number };
-    res: { success: boolean; device?: DeviceInfo };
+    req: { ip?: string; port?: number; name?: string; deviceId?: string; addresses?: string[]; tailscaleHost?: string };
+    res: { success: boolean; device?: DeviceInfo; endpoint?: string };
   };
   "device:config:get": {
     req: void;

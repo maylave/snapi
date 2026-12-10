@@ -80,6 +80,11 @@ export class MessageController {
 
   // Обновление работает с массивом контента, а не просто текстом
   async editMessage(messageId: string, newContent: any) {
+    const original = await this.messageRepo.getMessageById(messageId);
+    if (!original) throw new Error("Сообщение не найдено");
+    if (original.senderId !== this.myDeviceId) {
+      throw new Error("Можно редактировать только свои сообщения");
+    }
     const updatedMessage = await this.messageRepo.updateMessage(
       messageId,
       newContent,

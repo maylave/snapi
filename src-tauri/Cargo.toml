@@ -1,6 +1,6 @@
 [package]
 name = "snapi-app"
-version = "0.20.8"
+version = "0.20.9"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -39,3 +39,6 @@ lto = true
 opt-level = 3
 panic = "abort"
 strip = true
+
+# [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
+# tauri-plugin-global-shortcut = "2"

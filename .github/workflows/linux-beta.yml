@@ -2,7 +2,7 @@ name: Linux release package
 
 on:
   push:
-    tags: ['v0.20.8']
+    tags: ['v0.20.9']
 
 permissions:
   contents: write
@@ -28,11 +28,11 @@ jobs:
           node scripts/stage-linux.mjs
           npx tauri build --bundles deb
           mkdir -p artifacts
-          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20.8-Linux-amd64.deb
+          cp src-tauri/target/release/bundle/deb/*.deb artifacts/Snapi-0.20.9-Linux-amd64.deb
           dpkg-deb --field artifacts/*.deb Package Version Architecture
       - name: Install and verify backend startup
         run: |
-          sudo apt-get install -y ./artifacts/Snapi-0.20.8-Linux-amd64.deb
+          sudo apt-get install -y ./artifacts/Snapi-0.20.9-Linux-amd64.deb
           export XDG_DATA_HOME="$(mktemp -d)"
           xvfb-run -a /usr/bin/snapi-app > /tmp/snapi-linux.log 2>&1 &
           for attempt in $(seq 1 40); do
@@ -52,4 +52,5 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload v0.20.8 artifacts/Snapi-0.20.8-Linux-amd64.deb
+          gh release view v0.20.9 >/dev/null 2>&1 || gh release create v0.20.9 --verify-tag --title "Snapi 0.20.9" --generate-notes
+          gh release upload v0.20.9 artifacts/Snapi-0.20.9-Linux-amd64.deb

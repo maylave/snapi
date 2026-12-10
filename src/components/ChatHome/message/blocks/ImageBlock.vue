@@ -12,6 +12,7 @@ import { Maximize2 } from "lucide-vue-next";
 
 const props = defineProps<{
   block: ImageContent;
+  thumbnail?: boolean;
 }>();
 
 const modal = useModalStore();
@@ -164,29 +165,29 @@ const openViewer = () => {
 
 <template>
   <div
-    class="group/img relative overflow-hidden max-w-[280px] sm:max-w-[340px] cursor-pointer"
+    class="group/img relative overflow-hidden cursor-pointer" :class="thumbnail ? 'min-w-0 aspect-square' : 'max-w-[280px] sm:max-w-[340px]'"
     @click="loaded && openViewer()"
   >
     <LoadingSkeleton
       v-if="!loaded && !failed"
       :label="recovering ? 'Запрашиваем изображение…' : 'Загружаем изображение…'"
       variant="image"
-      class="w-[min(65vw,280px)] sm:w-[340px]"
+      :class="thumbnail ? 'w-full' : 'w-[min(65vw,280px)] sm:w-[340px]'"
     />
     <img
       v-if="!failed"
       :key="imageUrl"
-      :class="{ 'absolute inset-0 opacity-0': !loaded }"
+      :class="[thumbnail ? 'h-full' : 'h-auto max-h-[340px]', { 'absolute inset-0 opacity-0': !loaded }]"
       :src="imageUrl"
       @load="onImageLoad"
       @error="onImageError"
       :alt="block.alt || 'Изображение'"
-      class="w-full h-auto object-cover max-h-[340px] block transition-transform duration-200 group-hover/img:scale-[1.02]"
+      class="w-full object-cover block transition-transform duration-200 group-hover/img:scale-[1.02]"
       loading="lazy"
       decoding="async"
     />
 
-    <div v-if="failed" class="relative z-10 space-y-2 bg-(--menu-bg) p-3 text-sm">
+    <div v-if="failed" class="relative z-10 space-y-2 bg-(--menu-bg) p-3 text-sm" :class="{ 'h-full overflow-auto': thumbnail }">
       <p role="status">Изображение недоступно</p>
       <p v-if="failed && block.alt" class="break-all text-xs text-on-surface-variant">{{block.alt}}</p>
       <p v-if="failed && block.fileId" class="text-xs text-(--menu-text-muted)">Для восстановления нужна копия на подключённом устройстве.</p>

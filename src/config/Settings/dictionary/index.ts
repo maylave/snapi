@@ -3,6 +3,7 @@ import UiToggle from '@/components/ui/UiToggle.vue'
 import UiSteppedSlider from '@/components/ui/UiSteppedSlider.vue'
 
 export const dictionarySettings: SettingDefinition[] = [
+	{ id: 'show_message_tags', label: 'Показывать теги под сообщениями', category: 'dictionary', group: 'Теги', type: 'toggle', component: UiToggle, defaultValue: true },
 	// --- Раздел: Подсказки и словарь ---
 	{
 		id: 'autocomplete_enabled',

@@ -3,6 +3,7 @@ import { formatBytes } from "@/components/editor/editor.blocks";
 import type { AnyMessageContent, Message } from "@/types/message";
 import type { EditorBlock } from "@/types/editor.types";
 import type { ChatAttachment } from "@/config/chatInput";
+import { chatTextFileThreshold } from "@/config/chatFileViewers";
 import { parseMessageContentWithCode } from "@/utils/codeDetection";
 
 export const fileToContent = async (
@@ -161,25 +162,20 @@ export const buildContentFromPayload = async (payload: {
     }),
   );
 
-  return [
-    ...(text.trim()
-      ? parseMessageContentWithCode(text).map((b) => {
-          if (b.type === "code" && b.code) {
-            return {
-              type: "code",
-              language: b.language || "plaintext",
-              fileName: b.fileName || `snippet.${b.language || "txt"}`,
-              code: b.code,
-            } as AnyMessageContent;
-          }
+  const textBlocks: AnyMessageContent[] = text.trim().length > chatTextFileThreshold
+    ? [await fileToContent(new File([text], "message.txt", { type: "text/plain" }))]
+    : parseMessageContentWithCode(text).map((block): AnyMessageContent => {
+        if (block.type === "code" && block.code) {
           return {
-            type: "text",
-            text: b.text || "",
-          } as AnyMessageContent;
-        })
-      : []),
-    ...attachments.filter((a): a is AnyMessageContent => a !== null),
-  ];
+            type: "code",
+            language: block.language || "plaintext",
+            fileName: block.fileName || "snippet.txt",
+            code: block.code,
+          };
+        }
+        return { type: "text", text: block.text || "" };
+      });
+  return [...textBlocks, ...attachments.filter((block) => block !== null)];
 };
 
 /** Преобразование существующего сообщения в текст инпута и трей вложений для редактирования */

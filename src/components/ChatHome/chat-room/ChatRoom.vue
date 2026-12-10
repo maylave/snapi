@@ -117,6 +117,7 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
         :class="headerWidthClass"
       >
         <RoomHistory
+          @search-mark="search.query.value = $event"
           :typing-names="typingNames"
           :searching="searching"
           :search-hits="searchHits"

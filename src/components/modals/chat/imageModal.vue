@@ -1,7 +1,7 @@
 <!-- src/components/modals/chat/imageModal.vue -->
 <script setup lang="ts">
 import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
-import { attachmentDownloadUrl } from "@/api/files";
+import { attachmentDownloadUrl, attachmentFileName } from "@/api/files";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import {
   X,
@@ -267,12 +267,19 @@ const goTo = (idx: number) => {
 };
 
 // --- Скачивание и открытие ---
-const downloadCurrent = () => {
+const downloadCurrent = async () => {
   const url = currentItem.value.url;
   if (!url) return;
   const a = document.createElement("a");
   a.href = attachmentDownloadUrl(url);
-  a.download = currentItem.value.title || `media_${Date.now()}`;
+  let name = currentItem.value.title || "Вложение";
+  try {
+    const response = await fetch(a.href, { method: "HEAD" });
+    if (response.ok) name = attachmentFileName(response, name);
+  } catch {
+    // The browser can still handle an external download.
+  }
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

@@ -23,6 +23,7 @@ import {
   recordPeerTraffic,
   onBinaryMessage,
 } from "./network/NetworkManager.js";
+import { attachmentNegotiation } from "./network/FileManager.js";
 import { handleTextPacket, handleBinaryPacket } from "./network/handlers.js";
 
 import { appServer } from "./api/AppServer.js";
@@ -138,7 +139,7 @@ export async function startApp() {
     ws.on("close", () => {
       if (historyRequested.has(ws)) searchForDevices();
     });
-    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: userName, hostname: hostname(), port: peerPort }));
+    ws.send(JSON.stringify({ type: "AUTH", deviceId: myDeviceId, name: userName, hostname: hostname(), port: peerPort, attachmentOffers: true }));
   });
   onTextMessage(async (ws, msg, address) => {
     try {
@@ -147,6 +148,7 @@ export async function startApp() {
             !/^[0-9a-f-]{36}$/i.test(msg.deviceId) || msg.deviceId === myDeviceId) return;
         const peerId = msg.deviceId;
         peerIds.set(ws, peerId);
+        if (msg.attachmentOffers === true) attachmentNegotiation.add(ws);
         const remoteHostname = typeof msg.hostname === "string" ? msg.hostname.trim().slice(0, 120) : "";
         if (remoteHostname) peerHostnames.set(peerId, remoteHostname);
         const name = typeof msg.name === "string" ? msg.name.trim().slice(0, 120) : peerId;
@@ -190,7 +192,7 @@ export async function startApp() {
         return;
       }
       if (!remoteTrust.has(ws) || !(await userController.isDeviceTrusted(peerId))) return;
-      if (msg.type !== "MESSAGE_TYPING") recordPeerTraffic(ws);
+      if (!["MESSAGE_TYPING", "FILE_OFFER", "FILE_DECISION", "FILE_RECEIPT"].includes(msg.type)) recordPeerTraffic(ws);
       await handleTextPacket(ws, { ...msg, senderDeviceId: peerId }, messageController, chatController, getDeviceHostname);
     } catch (error) {
       console.warn("[P2P] Не удалось обработать пакет:", error);
@@ -200,7 +202,7 @@ export async function startApp() {
     const peerId = peerIds.get(ws);
     if (peerId && remoteTrust.has(ws) && activeDeviceSockets.get(peerId) === ws && await userController.isDeviceTrusted(peerId)) {
       recordPeerTraffic(ws);
-      await handleBinaryPacket(ws, buf, peerId).catch(error => console.warn('[P2P]', error));
+      await handleBinaryPacket(ws, buf, peerId, myDeviceId).catch(error => console.warn('[P2P]', error));
     }
   });
   const peerPortFile = path.join(path.dirname(databasePath), "peer-port");

@@ -4,7 +4,10 @@ import type { HistorySearchHit } from "@/api/protocol";
 import { openChatLink } from "@/composables/useChatLinks";
 import { useMessagesStore } from "@/stores/messages";
 
+import { useMessageMarks } from "@/stores/messageMarks";
+
 export function useRoomSearch(chatId: () => string) {
+  const marks = useMessageMarks();
   const messages = useMessagesStore();
   const query = ref("");
   const loading = ref(false);
@@ -18,6 +21,7 @@ export function useRoomSearch(chatId: () => string) {
   const hits = computed(() => {
     const needle = term.value.toLocaleLowerCase();
     if (!needle) return [];
+    if (needle.startsWith("#") || needle === "★") return marks.search(chatId(), needle);
     const result = new Map(remoteHits.value.map(hit => [hit.id, hit]));
     for (let index = currentMessages.value.length - 1; index >= 0 && result.size < 20; index--) {
       const message = currentMessages.value[index];
@@ -42,7 +46,7 @@ export function useRoomSearch(chatId: () => string) {
     remoteHits.value = [];
     selected.value = 0;
     error.value = "";
-    loading.value = !!(id && value && status === "open");
+    loading.value = !!(id && value && !value.startsWith("#") && value !== "★" && status === "open");
     if (!loading.value) return;
     let active = true;
     const timer = setTimeout(async () => {

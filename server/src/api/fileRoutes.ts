@@ -20,6 +20,10 @@ const liveFiles = new Map<string, { data: Buffer; name: string; mime: string; si
 const liveFileBudget = 128 * 1024 * 1024;
 let liveBytes = 0;
 
+export function hasLiveFile(id: string, size: number) {
+  return liveFiles.get(id)?.size === size;
+}
+
 export function rememberLiveFile(id: string, data: Buffer, name: string, mime: string) {
   if (data.byteLength > liveFileBudget) return false;
   liveBytes -= liveFiles.get(id)?.size ?? 0;
@@ -78,6 +82,7 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
         "Content-Type": meta.mime,
         "Cache-Control": "no-store",
         "Content-Length": meta.size,
+        "Access-Control-Expose-Headers": "Content-Disposition",
         "X-Content-Type-Options": "nosniff",
         // Всё, кроме медиа, только скачивается — загруженный HTML не исполнится
         "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,

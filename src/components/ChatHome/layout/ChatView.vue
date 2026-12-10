@@ -9,7 +9,6 @@ import { useNodeStore } from "@/stores/node";
 import { useDeviceNamesStore } from "@/stores/deviceNames";
 import { useChatTyping } from "@/composables/useChatTyping";
 import { useChatSettingsStore } from "@/stores/chatSettings";
-import { routeChat } from "@/services/chatRouting";
 import type { ChatAttachment } from "@/config/chatInput";
 
 const text = ref("");
@@ -21,10 +20,6 @@ type Submission = {
 };
 const submission = ref<Submission>();
 const failed = ref<Submission>();
-const smartRouting = ref(false);
-const routePending = ref<{ draft: Submission; plan: ReturnType<typeof routeChat> }>();
-const creatingChat = ref(false);
-const routeError = ref("");
 const sending = computed(() => !!submission.value);
 
 const messagesStore = useMessagesStore();
@@ -97,41 +92,7 @@ function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
     chatId: editing?.chatId ?? nodeStore.activeChatId,
     messageId: editing?.id,
   };
-  if (!smartRouting.value || editing) {
-    void submit(draft);
-    return;
-  }
-  routeError.value = "";
-  routePending.value = {
-    draft,
-    plan: routeChat(draft.text, draft.attachments.map(item => item.title), nodeStore.nodes),
-  };
-}
-
-async function confirmRoute(create: boolean, selectedChatId?: string) {
-  const pending = routePending.value;
-  if (!pending || creatingChat.value || sending.value) return;
-  let id = create ? undefined : selectedChatId ?? pending.plan.target?.id ?? pending.draft.chatId;
-  if (create) {
-    creatingChat.value = true;
-    try {
-      const current = nodeStore.nodes.find(node => node.id === pending.draft.chatId);
-      const chat = await nodeStore.createNode({
-        type: "chat", label: pending.plan.title, parentId: current?.parentId, requireServer: true,
-      });
-      id = chat?.id;
-    } catch {
-      id = undefined;
-    } finally {
-      creatingChat.value = false;
-    }
-  }
-  if (!id || !nodeStore.nodes.some(node => node.type === "chat" && node.id === id)) {
-    routeError.value = "Чат недоступен. Выберите создание нового чата или вернитесь к сообщению.";
-    return;
-  }
-  routePending.value = undefined;
-  await submit({ ...pending.draft, chatId: id });
+  void submit(draft);
 }
 
 </script>
@@ -161,32 +122,7 @@ async function confirmRoute(create: boolean, selectedChatId?: string) {
           {{ failed.messageId ? "Не удалось сохранить изменения." : "Не удалось отправить сообщение." }}
           <button type="button" class="underline" @click="submit(failed)">Повторить</button>
         </p>
-        <label class="inline-flex items-center gap-2 rounded-lg bg-(--menu-bg) px-2 py-1 text-sm text-on-surface">
-          <input v-model="smartRouting" type="checkbox" />
-          Подбирать чат
-        </label>
-        <div v-if="routePending" class="my-2 rounded-lg bg-(--menu-bg) p-2 text-sm text-on-surface">
-          <p v-if="routePending.plan.target">Предложенный чат: {{ routePending.plan.target.path }}</p>
-          <p v-else-if="routePending.plan.alternatives.length">Подходят несколько чатов. Выберите один.</p>
-          <p v-else>Подходящий чат не определён</p>
-          <p v-if="routeError" role="alert">{{ routeError }}</p>
-          <div class="mt-1 flex flex-wrap gap-3">
-            <button v-for="candidate in routePending.plan.alternatives" :key="candidate.id"
-              type="button" class="underline" :disabled="creatingChat"
-              @click="confirmRoute(false, candidate.id)">
-              {{ candidate.path }}
-            </button>
-            <button v-if="routePending.plan.target || (routePending.draft.chatId && !routePending.plan.alternatives.length)" type="button" class="underline"
-              :disabled="creatingChat" @click="confirmRoute(false)">
-              {{ routePending.plan.target ? 'Отправить в предложенный чат' : 'Отправить в текущий чат' }}
-            </button>
-            <button type="button" class="underline" :disabled="creatingChat" @click="confirmRoute(true)">
-              Создать «{{ routePending.plan.title }}» и отправить
-            </button>
-            <button type="button" class="underline" :disabled="creatingChat" @click="routePending = undefined">Отменить отправку</button>
-          </div>
-        </div>
-        <ChatInput ref="chatInput" :inert="sending || !!routePending" @send="handleSend" @typing="onTyping" v-model="text" />
+        <ChatInput ref="chatInput" :inert="sending" @send="handleSend" @typing="onTyping" v-model="text" />
       </div>
     </div>
     <div v-if="dragDepth > 0 && !sending" role="status"

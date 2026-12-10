@@ -1,3 +1,5 @@
+// import { rememberChat } from "@/services/chatMemory";
+import { useMessageMarks } from '@/stores/messageMarks'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { api } from '@/api/client'
@@ -6,6 +8,7 @@ import type { ServerMessage } from '@/api/protocol'
 import type { Message, AnyMessageContent } from '@/types/message'
 import type { EditorBlock } from '@/types/editor.types'
 import type { ChatAttachment } from '@/config/chatInput'
+import { maxSourcePreviewBytes } from '@/config/chatFileViewers'
 import { useNodeStore } from '@/stores/node'
 
 // Импортируем наши вынесенные утилиты
@@ -122,7 +125,10 @@ export const useMessagesStore = defineStore('messages', () => {
 	/** Добавляет/обновляет сообщения без дубликатов и сортирует по дате */
 	const upsert = (list: Message[]) => {
 		const byId = new Map(messages.value.map(m => [m.id, m]))
-		for (const m of list) byId.set(m.id, m)
+		for (const m of list) {
+			byId.set(m.id, m)
+			useMessageMarks().indexText(m)
+		}
 		messages.value = [...byId.values()].sort(
 			(a, b) => a.timestamp.getTime() - b.timestamp.getTime()
 		)
@@ -235,6 +241,8 @@ export const useMessagesStore = defineStore('messages', () => {
 
 	const send = async (blocks: AnyMessageContent[], chatId: string) => {
 		const saved = await api.request('message:send', { chatId, content: { blocks } })
+		// const learnedMessage = toMessage(saved)
+		// rememberChat(learnedMessage.chatId, learnedMessage.content.map(block => block.type === "text" ? block.text : block.type === "file" ? block.name : "").join(" "))
 		upsert([{ ...toMessage(saved), isOwn: true, sender: undefined }])
 	}
 
@@ -300,22 +308,44 @@ export const useMessagesStore = defineStore('messages', () => {
 		})
 
 	/* ---------- Правка и удаление ---------- */
-	const editMessage = async (
-		messageId: string,
-		blocks: AnyMessageContent[]
-	) => {
-		const old = messages.value.find(m => m.id === messageId)
-		if (old) {
-			old.content = withUrls(blocks as any)
-			;(old as any).isEdited = true
-		}
+	const editMessage = async (messageId: string, blocks: AnyMessageContent[]) => {
+		const old = messages.value.find(message => message.id === messageId)
 		await api.request('message:edit', {
 			messageId,
-			newContent: {
-				blocks,
-				createdAt: old?.timestamp ? old.timestamp.getTime() : Date.now()
-			}
+			newContent: { blocks, createdAt: old?.timestamp.getTime() ?? Date.now() }
 		})
+		const saved = messages.value.find(message => message.id === messageId)
+		if (saved) {
+			saved.content = withUrls(blocks)
+			;(saved as any).isEdited = true
+		}
+	}
+
+	const editTextBlock = async (
+		messageId: string,
+		index: number,
+		original: AnyMessageContent,
+		text: string,
+	) => {
+		const locate = () => {
+			const message = messages.value.find(item => item.id === messageId)
+			if (!message?.isOwn || message.transient) throw new Error('Сообщение недоступно для редактирования.')
+			if (message.content[index] !== original) throw new Error('Вложение изменилось. Откройте его снова.')
+			return message
+		}
+		locate()
+		let replacement: AnyMessageContent
+		if (original.type === 'file' && 'name' in original && typeof original.name === 'string') {
+			const file = new File([text], original.name, { type: 'text/plain;charset=utf-8' })
+			if (file.size > maxSourcePreviewBytes) throw new Error('Файл превышает лимит редактора в 512 КБ.')
+			replacement = { ...original, ...await fileToContent(file) }
+		} else if (original.type === 'code') {
+			replacement = { ...original, code: text }
+		} else {
+			throw new Error('Формат недоступен для редактирования.')
+		}
+		const message = locate()
+		await editMessage(messageId, message.content.map((block, position) => position === index ? replacement : block))
 	}
 
 	const saveEditedMessage = async (
@@ -329,16 +359,7 @@ export const useMessagesStore = defineStore('messages', () => {
 		const blocks = await buildContentFromPayload(payload)
 		if (!blocks.length) return
 
-		const old = messages.value.find(m => m.id === messageId)
-		await api.request('message:edit', {
-			messageId,
-			newContent: { blocks, createdAt: old?.timestamp.getTime() ?? Date.now() }
-		})
-		const saved = messages.value.find(m => m.id === messageId)
-		if (saved) {
-			saved.content = withUrls(blocks)
-			;(saved as any).isEdited = true
-		}
+		await editMessage(messageId, blocks)
 		if (editingMessage.value?.id === messageId) editingMessage.value = null
 
 		if (payload.text.trim()) {
@@ -377,6 +398,7 @@ export const useMessagesStore = defineStore('messages', () => {
 
 		try {
 			await api.request('message:delete', { messageId, chatId: targetChatId })
+			useMessageMarks().remove(String(messageId))
 		} catch (e) {
 			console.error('[messages] Ошибка при удалении сообщения:', e)
 		}
@@ -411,15 +433,21 @@ export const useMessagesStore = defineStore('messages', () => {
 
 		api.on('message:new', async ({ message }) => {
 			await ensureMe().catch(() => {})
+			// const learnedMessage = toMessage(message)
+		// rememberChat(learnedMessage.chatId, learnedMessage.content.map(block => block.type === "text" ? block.text : block.type === "file" ? block.name : "").join(" "))
 			upsert([toMessage(message)])
 		})
 
 		api.on('message:edited', ({ messageId, newContent }) => {
 			const msg = messages.value.find(m => m.id === String(messageId))
-			if (msg) msg.content = withUrls(parseContent(newContent).blocks)
+			if (msg) {
+				msg.content = withUrls(parseContent(newContent).blocks)
+				useMessageMarks().indexText(msg)
+			}
 		})
 
 		api.on('message:deleted', ({ messageId }) => {
+			useMessageMarks().remove(String(messageId))
 			messages.value = messages.value.filter(m => m.id !== String(messageId))
 		})
 
@@ -450,6 +478,7 @@ export const useMessagesStore = defineStore('messages', () => {
 		startReplyMessage,
 		cancelReplyMessage,
 		saveEditedMessage,
+		editTextBlock,
 		init,
 		loadMessages,
 		loadLinkedMessage,

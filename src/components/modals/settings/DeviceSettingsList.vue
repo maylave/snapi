@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DirectConnectionTest from "./DirectConnectionTest.vue";
 import {computed,onMounted,onUnmounted,ref,watch,watchEffect} from "vue";
 import {ArrowLeftRight, CircleCheck, CircleDot, CircleOff, ShieldAlert, Smartphone} from "lucide-vue-next";
 import {invoke, isTauri} from "@tauri-apps/api/core";
@@ -105,6 +106,9 @@ async function copyLogs(){
   catch { logStatus.value="Выделите и скопируйте текст журнала вручную."; }
 }
 const connecting=ref(false);
+const connectedEndpoint = ref("");
+const tailscaleMode = ref(localStorage.getItem("snapi.tailscaleMode") === "true");
+watch(tailscaleMode, value => localStorage.setItem("snapi.tailscaleMode", String(value)));
 const ip=ref("");
 const port=ref(0);
 const portField=ref<HTMLElement>();
@@ -233,16 +237,21 @@ async function approveForGroups(deviceId: string) {
   }
 }
 
-async function connect(address:string,peerPort:number){
+async function connect(address:string,peerPort:number, pairing?: { deviceId?: string; addresses?: string[] }, useTailscale = false){
   if(connecting.value)return;
   error.value="";
   connecting.value=true;
   try{
-    const {device} = await api.request("device:connect",{ip:address.trim(),port:peerPort});
+    const target = address.trim();
+    const isAddress = target.includes(":") || /^\d+(?:\.\d+){3}$/.test(target);
+    connectedEndpoint.value = "";
+    const {device, endpoint} = await api.request("device:connect", useTailscale ? {tailscaleHost: target, port: peerPort} : isAddress
+      ? {ip: target, port: peerPort, ...pairing} : {name: target});
+    connectedEndpoint.value = endpoint ?? "";
     await refresh();
     if (device?.status === "pending") chooseRelationship(device);
   }
-  catch{error.value="Не удалось подключиться. Проверьте IP, P2P-порт и доступ к локальной сети."}
+  catch(reason){error.value=reason instanceof Error ? reason.message : "Не удалось подключиться."}
   finally{connecting.value=false}
 }
 const modal = useModalStore();
@@ -274,7 +283,7 @@ async function copyPairingCode() {
 }
 const qrCanvas = ref<HTMLCanvasElement>();
 const chosenAddress = ref("");
-const importedEndpoint = ref<{ ip: string; port: number }>();
+const importedEndpoint = ref<{ ip: string; port: number; deviceId?: string; addresses?: string[] }>();
 const pairingError = ref("");
 const scanning = ref(false);
 const qrAddress = computed(() => {
@@ -358,7 +367,10 @@ watchEffect(() => {
   const address = qrAddress.value;
   const peerPort = info.value?.peerPort;
   if (!qrCanvas.value || !address || !peerPort) return;
-  SnapiQR.create(`snapi:connect:${address}:${peerPort}`, { canvas: qrCanvas.value, cellSize: 8 });
+  const id = info.value?.deviceId;
+  const addresses = [...new Set([address, ...(info.value?.addresses ?? [])])].slice(0, 3);
+  const payload = id ? `snapi:pair:${id}:${peerPort}:${addresses.join(",")}` : `snapi:connect:${address}:${peerPort}`;
+  SnapiQR.create(payload, { canvas: qrCanvas.value, cellSize: 8 });
 }, { flush: "post" });
 
 const dropActive = ref(false);
@@ -416,6 +428,16 @@ async function readPairingImage(file: File) {
   }
 }
 function readEndpoint(value: string) {
+  const bundle = value.match(/^snapi:pair:([0-9a-f-]{36}):(\d{1,5}):([0-9.,]+)$/i);
+  if (bundle) {
+    const addresses = bundle[3]!.split(",");
+    const port = Number(bundle[2]);
+    if (port < 1 || port > 65535 || addresses.length > 3 || !addresses.every(ip =>
+      /^\d{1,3}(?:\.\d{1,3}){3}$/.test(ip) && ip.split(".").every(part => Number(part) <= 255))) return false;
+    importedEndpoint.value = { ip: addresses[0]!, port, deviceId: bundle[1]!, addresses };
+    pairingError.value = "";
+    return true;
+  }
   const match = value.match(/^snapi:connect:((?:[0-9]{1,3}\.){3}[0-9]{1,3}):([0-9]{1,5})$/);
   const address = match?.[1];
   const peerPort = Number(match?.[2]);
@@ -500,18 +522,28 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
       <p v-if="pairingError" role="alert">{{ pairingError }}</p>
       <div v-if="importedEndpoint" class="flex flex-wrap items-center gap-2">
         <span>{{ importedEndpoint.ip }}:{{ importedEndpoint.port }}</span>
-        <UiButton label="Подключить" :disabled="connecting" @click="connect(importedEndpoint.ip, importedEndpoint.port)" />
+        <UiButton label="Подключить" :disabled="connecting" @click="connect(importedEndpoint.ip, importedEndpoint.port, importedEndpoint)" />
       </div>
     </section>
     <section v-if="diagnostics" class="rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4 space-y-3">
       <h3 class="font-semibold">Локальная сеть</h3>
       <p>Сервер Snapi · {{ api.status.value === "open" ? "подключён" : "нет соединения" }}</p>
       <p>P2P-порт · {{ info?.peerPort ?? "недоступен" }}</p>
+      <DirectConnectionTest />
+      <p v-if="connectedEndpoint" class="select-all break-all text-xs text-on-surface-variant" role="status">{{ connectedEndpoint }}</p>
+      <p v-if="info?.hostname" class="select-all break-words">Имя в сети · {{ info.hostname }}</p>
       <p class="break-words">IP этого устройства · {{ info?.addresses.join(", ") || "недоступен" }}</p>
-      <form class="flex flex-wrap items-center gap-2" @submit.prevent="connect(ip,port)">
-        <UiInput v-model="ip" aria-label="IP второго устройства" placeholder="IP второго устройства" />
+            <label class="flex items-center gap-2">
+        <input v-model="tailscaleMode" type="checkbox" />
+        Подключение через Tailscale
+      </label>
+      <p v-if="tailscaleMode" class="text-xs text-on-surface-variant">
+        Включите клиент Tailscale на обоих устройствах. Укажите IP или имя MagicDNS и P2P-порт второго Snapi.
+      </p>
+      <form class="flex flex-wrap items-center gap-2" @submit.prevent="connect(ip,port,undefined,tailscaleMode)">
+        <UiInput v-model="ip" aria-label="Имя или IP устройства" :placeholder="tailscaleMode ? 'IP Tailscale или MagicDNS' : 'Имя или IP устройства'" />
         <span ref="portField"><UiNumberInput v-model="port" :min="0" :max="65535" aria-label="P2P-порт" /></span>
-        <UiButton label="Подключить" :disabled="connecting || !ip.trim() || port<1" @click="connect(ip,port)" />
+        <UiButton label="Подключить" :disabled="connecting || !ip.trim()" @click="connect(ip,port,undefined,tailscaleMode)" />
       </form>
       <p v-if="ip && port < 1" class="text-(--menu-text-muted)">Введите P2P-порт второго устройства из раздела «Для разработчиков».</p>
     </section>

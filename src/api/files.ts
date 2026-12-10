@@ -19,6 +19,12 @@ export function attachmentDownloadUrl(source: string) {
   return source;
 }
 
+export function attachmentFileName(response: Response, fallback: string) {
+  const name = response.headers.get("Content-Disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  if (!name) return fallback;
+  try { return decodeURIComponent(name); } catch { return fallback; }
+}
+
 export const fileUrl = (id: string) => `${fileBaseUrl()}/files/${id}`;
 
 export async function uploadFile(file: File): Promise<UploadedFile> {
