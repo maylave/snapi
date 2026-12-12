@@ -111,7 +111,7 @@ const highlightMap: Record<BlockHighlight, string> = {
           :is="getBlockConfig(entry.block.type).component"
           v-if="getBlockConfig(entry.block.type).component"
           :block="entry.block"
-          v-bind="entry.block.type === 'file' || entry.block.type === 'code' ? { onSaveText: editTextHandler(entry.block, entry.index) } : {}"
+          v-bind="entry.block.type === 'file' || entry.block.type === 'code' ? { onSaveText: editTextHandler(entry.block, entry.index) } : entry.block.type === 'checklist' && !message.transient ? { messageId: message.id, chatId: message.chatId } : {}"
         />
       </div>
     </template>

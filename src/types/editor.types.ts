@@ -47,7 +47,7 @@ export interface CanvasBlock extends BaseBlock {
 
 // И обнови тип EditorBlock (добавь | CanvasBlock):
 
-export type TextVariant = "normal" | "h1" | "h2" | "quote";
+export type TextVariant = "normal" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "quote";
 export type TextAlign = "left" | "center" | "right";
 
 export type BlockHighlight =

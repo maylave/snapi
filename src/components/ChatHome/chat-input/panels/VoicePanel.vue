@@ -17,6 +17,7 @@ const emit = defineEmits<{
   confirm: [file: File];
 }>();
 
+let disposed = false;
 const stream = ref<MediaStream | null>(null);
 const mediaRecorder = ref<MediaRecorder | null>(null);
 const audioChunks = ref<Blob[]>([]);
@@ -56,13 +57,12 @@ const startRecording = async () => {
 
   try {
     const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    if (disposed) { audioStream.getTracks().forEach(track => track.stop()); return; }
     stream.value = audioStream;
 
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
-
-    const recorder = new MediaRecorder(audioStream, { mimeType });
+    const mimeType = ["audio/webm;codecs=opus", "audio/mp4", "audio/ogg;codecs=opus"]
+      .find(type => MediaRecorder.isTypeSupported(type));
+    const recorder = new MediaRecorder(audioStream, mimeType ? { mimeType } : undefined);
     mediaRecorder.value = recorder;
 
     recorder.ondataavailable = (e) => {
@@ -70,7 +70,8 @@ const startRecording = async () => {
     };
 
     recorder.onstop = () => {
-      const blob = new Blob(audioChunks.value, { type: mimeType });
+      if (disposed) return;
+      const blob = new Blob(audioChunks.value, { type: recorder.mimeType });
       audioBlob.value = blob;
       audioUrl.value = URL.createObjectURL(blob);
       isRecording.value = false;
@@ -84,6 +85,7 @@ const startRecording = async () => {
       recordingDuration.value++;
     }, 1000);
   } catch (err) {
+    stream.value?.getTracks().forEach(track => track.stop());
     errorMessage.value = "Доступ к микрофону заблокирован";
   }
 };
@@ -112,13 +114,16 @@ const togglePlayback = () => {
 
 const handleConfirm = () => {
   if (!audioBlob.value) return;
-  const file = new File([audioBlob.value], `voice_${Date.now()}.webm`, {
+  const extension = audioBlob.value.type.includes("mp4") ? "m4a" : audioBlob.value.type.includes("ogg") ? "ogg" : "webm";
+  const file = new File([audioBlob.value], `voice_${Date.now()}.${extension}`, {
     type: audioBlob.value.type || "audio/webm",
   });
   emit("confirm", file);
 };
 
 const cleanup = () => {
+  disposed = true;
+  stopRecording();
   clearInterval(timerInterval.value);
   if (stream.value) {
     stream.value.getTracks().forEach((t) => t.stop());

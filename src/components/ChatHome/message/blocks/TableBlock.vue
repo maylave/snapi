@@ -1,5 +1,6 @@
 <!-- src/components/ChatHome/message/blocks/TableBlock.vue -->
 <script setup lang="ts">
+import { renderMarkdownInline } from "@/utils/chatMarkdown";
 import type { TableContent } from "@/types/message";
 
 defineProps<{
@@ -25,7 +26,7 @@ defineProps<{
             :key="cIdx"
             class="px-2.5 py-1.5 border border-white/10 whitespace-nowrap"
           >
-            {{ cell }}
+            <span v-html="renderMarkdownInline(cell)" />
           </td>
         </tr>
       </tbody>

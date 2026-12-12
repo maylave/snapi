@@ -1,4 +1,5 @@
 // src/composables/useChatInput.ts
+import { checkInlineCodeTyping } from "@/utils/codeDetection";
 import { ref, computed } from "vue";
 import { storeToRefs } from "pinia";
 import { useInputStore } from "@/stores/input";
@@ -58,7 +59,7 @@ export function useChatInput(options: UseChatInputOptions) {
   const panelInitialColor = ref("#38bdf8");
   const panelInitialColorTitle = ref("");
   const panelInitialChecklistTitle = ref("");
-  const panelInitialChecklistItems = ref<{ text: string; checked: boolean }[]>(
+  const panelInitialChecklistItems = ref<{ text: string; done: boolean }[]>(
     [],
   );
   const panelInitialLinkUrl = ref("");
@@ -101,7 +102,11 @@ export function useChatInput(options: UseChatInputOptions) {
       },
       onAddCode: () => openPanelFromPicker("code"),
       onAddColor: () => openPanelFromPicker("color"),
-      onAddTodo: () => openPanelFromPicker("todo"),
+      onAddTodo: () => {
+        panelInitialChecklistTitle.value = "";
+        panelInitialChecklistItems.value = [];
+        openPanelFromPicker("todo");
+      },
       onAddLink: () => openPanelFromPicker("link"),
       onCamera: () => openPanelFromPicker("camera"),
       onVoice: () => openPanelFromPicker("voice"),
@@ -123,16 +128,7 @@ export function useChatInput(options: UseChatInputOptions) {
   };
 
   const checkForInlineTriggers = (val: string) => {
-    if (val.startsWith("```") && val.length > 3) {
-      inlineCodeState.value = {
-        isCode: true,
-        language: val.slice(3).trim() || "text",
-        hasBackticks: true,
-        prefixFound: true,
-      };
-    } else {
-      inlineCodeState.value.isCode = false;
-    }
+    inlineCodeState.value = checkInlineCodeTyping(val);
   };
 
   // --- МЕТОДЫ ВЛОЖЕНИЙ ---
@@ -153,9 +149,9 @@ export function useChatInput(options: UseChatInputOptions) {
       panelInitialChecklistTitle.value = item.title;
       panelInitialChecklistItems.value = item.todoList.map((t) => ({
         text: t.text,
-        checked: t.done,
+        done: t.done,
       }));
-      inputStore.openPanel("todo");
+      inputStore.openPanel("todo", { initialStyle: item.listStyle });
     } else if (item.kind === "link" && item.url) {
       panelInitialLinkUrl.value = item.url;
       panelInitialLinkTitle.value = item.title;
@@ -251,7 +247,7 @@ export function useChatInput(options: UseChatInputOptions) {
       subtitle: inlineCodeState.value.language,
       code: {
         language: inlineCodeState.value.language,
-        content: modelValue.value.replace(/```/g, "").trim(),
+        content: checkInlineCodeTyping(modelValue.value).code,
       },
     });
     inputStore.setText("");
@@ -260,7 +256,7 @@ export function useChatInput(options: UseChatInputOptions) {
 
   const openInlineCodeInPanel = () => {
     panelInitialLang.value = inlineCodeState.value.language;
-    panelInitialCode.value = modelValue.value.replace(/```/g, "").trim();
+    panelInitialCode.value = checkInlineCodeTyping(modelValue.value).code;
     inputStore.openPanel("code");
     inputStore.setText("");
     inlineCodeState.value.isCode = false;
@@ -316,11 +312,13 @@ export function useChatInput(options: UseChatInputOptions) {
     inputStore.closePanel();
   };
 
-  const handleConfirmChecklist = (payload: any) => {
+  const handleConfirmChecklist = (payload: {title: string; items: NonNullable<ChatAttachment["todoList"]>; style: ChatAttachment["listStyle"]}) => {
     inputStore.addAttachment({
       id: editingAttachmentId.value || Date.now().toString(),
       kind: "todo",
-      ...payload,
+      title: payload.title,
+      todoList: payload.items,
+      listStyle: payload.style,
     });
     editingAttachmentId.value = null;
     inputStore.closePanel();
@@ -341,7 +339,8 @@ export function useChatInput(options: UseChatInputOptions) {
     inputStore.closePanel();
   };
 
-  const handleConfirmVoiceRecording = (_payload: any) => {
+  const handleConfirmVoiceRecording = (file: File) => {
+    options.onUploadFiles([file]);
     inputStore.closePanel();
   };
 

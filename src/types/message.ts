@@ -15,7 +15,7 @@ export type MessageContentType =
 	| 'divider'
 	| (string & {}) // 🌟 Ключевой момент для расширяемости плагинами
 
-export type TextVariant = 'normal' | 'h1' | 'h2' | 'quote'
+export type TextVariant = 'normal' | 'h1' | 'h2' | 'h3' | 'h4' | 'h5' | 'h6' | 'quote'
 export type TextAlign = 'left' | 'center' | 'right'
 export type BlockHighlight =
 	| 'none'
@@ -34,6 +34,7 @@ export interface MessageContent {
 export interface TextContent extends MessageContent {
 	type: 'text'
 	text: string
+	markdown?: boolean
 	variant?: TextVariant
 	align?: TextAlign
 }
@@ -88,6 +89,7 @@ export interface ChecklistItem {
 
 export interface ChecklistContent extends MessageContent {
 	type: 'checklist'
+	style?: 'bullet' | 'number' | 'task'
 	title?: string
 	items: ChecklistItem[]
 }

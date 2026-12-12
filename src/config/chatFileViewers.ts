@@ -10,6 +10,7 @@ type OpenFileViewer = (response: Response, title: string) => Promise<{
 
 interface FileViewer {
   label: string;
+  language?: string;
   open: OpenFileViewer;
 }
 
@@ -42,7 +43,7 @@ function sourceViewer(label: string, language?: string): FileViewer {
       payload: { title, code, language: language ?? detectCodeLanguage(code) },
     };
   };
-  return { label, open };
+  return { label, language, open };
 }
 
 export const chatFileViewers: Readonly<Record<string, FileViewer>> = {
@@ -62,6 +63,7 @@ export const chatFileViewers: Readonly<Record<string, FileViewer>> = {
   xml: sourceViewer("xml", "xml"),
   yml: sourceViewer("yml", "yaml"),
   yaml: sourceViewer("yaml", "yaml"),
+  markdown: sourceViewer("Markdown", "markdown"),
   md: sourceViewer("md", "markdown"),
   py: sourceViewer("py", "python"),
   go: sourceViewer("go", "go"),

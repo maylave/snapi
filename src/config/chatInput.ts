@@ -47,6 +47,7 @@ export interface ChatAttachment {
   savedMedia?: AudioContent | FileContent | ImageContent | VideoContent;
   code?: { language: string; content: string };
   color?: string; // Например, "#8b5cf6"
+  listStyle?: "task" | "bullet" | "number";
   todoList?: TodoItem[];
   url?: string;
   // 🌟 Универсальное хранилище данных для кастомных типов из плагинов

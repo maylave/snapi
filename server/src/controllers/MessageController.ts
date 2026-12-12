@@ -5,7 +5,7 @@ import { peerAccess, peerCanAccessChat } from "../network/peerAccess.js";
 import fs from "fs";
 import path from "path";
 import { v4 as uuidv4 } from "uuid";
-import { MessageDbService } from "../repositories/MessageRepository.js";
+import { MessageDbService, validVersion, type ChecklistChange, type ChecklistVersion } from "../repositories/MessageRepository.js";
 import { UserController } from "./UserController.js";
 import { appServer } from "../api/AppServer.js";
 import { notificationService } from "../services/NotificationService.js";
@@ -40,6 +40,28 @@ export class MessageController {
   // ==========================================
   // 1. ЛОКАЛЬНЫЕ ДЕЙСТВИЯ (ЧАТЫ)
   // ==========================================
+
+  async setChecklistItem(change: ChecklistChange, peerId?: string, version?: ChecklistVersion) {
+    if (!change || typeof change.chatId !== "string" || typeof change.messageId !== "string" ||
+        typeof change.itemId !== "string" || typeof change.checked !== "boolean") throw Error("Неверный пункт списка");
+    const { chatId, messageId, itemId, checked } = change;
+    const sync = isChatAllowedForSync(chatId);
+    const group = isGroupChat(chatId) ? groupFor(chatId) : undefined;
+    if (peerId && (!sync || !peerCanAccessChat(peerId, chatId) || !validVersion(version) ||
+        (version!.actor !== peerId && group?.owner !== peerId))) return;
+    const saved = this.messageRepo.changeChecklist(change, this.myDeviceId, version);
+    if (!saved) {
+      if (!peerId) throw Error("Пункт списка больше недоступен");
+      return;
+    }
+    appServer.notify("message:edited", { messageId, newContent: saved.content });
+    if (!sync || (peerId && group?.owner !== this.myDeviceId)) return;
+    for (const device of await this.userController.getAllTrustedDevices()) {
+      if (device.deviceId !== peerId && peerCanAccessChat(device.deviceId, chatId)) {
+        sendTextToDevice(device.deviceId, { type: "CHECKLIST_ITEM", chatId, messageId, itemId, checked, version: saved.version });
+      }
+    }
+  }
 
   async setTyping(chatId: string, typing: boolean) {
     if (!isChatAllowedForSync(chatId)) return;
@@ -159,6 +181,10 @@ export class MessageController {
             const saved = content && await this.messageRepo.saveRawMessage({ ...data.message, content });
             if (data.history) {
               if (saved) appServer.notifyNewMessage(data.message.chatId, { ...data.message, content });
+              else if (content) {
+                const merged = this.messageRepo.mergeChecklistHistory(data.message, content);
+                if (merged) appServer.notify("message:edited", { messageId: data.message.id, newContent: merged });
+              }
               break;
             }
             if (complete && !saved) break;

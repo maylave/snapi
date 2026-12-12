@@ -218,6 +218,7 @@ const currentPanelProps = computed(() => {
       return {
         initialTitle: panelInitialChecklistTitle.value,
         initialItems: panelInitialChecklistItems.value,
+        initialStyle: inputStore.panelPayload.initialStyle,
       };
     case "link":
       return {
@@ -590,7 +591,7 @@ const onPanelConfirm = (payload: any) => {
             class="ci-textarea w-full bg-transparent focus:outline-none leading-relaxed resize-none overflow-y-auto break-words whitespace-pre-wrap"
           ></textarea>
           <span v-if="inputStore.text.trim().length > chatTextFileThreshold" class="text-xs text-on-surface-variant">
-            Будет отправлено файлом message.txt
+            Длинный обычный текст сохранится в message.txt
           </span>
         </div>
 

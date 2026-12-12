@@ -1,3 +1,4 @@
+import { parseChatMarkdown } from "@/utils/chatMarkdown";
 // import { rememberChat } from "@/services/chatMemory";
 import { useMessageMarks } from '@/stores/messageMarks'
 import { defineStore } from 'pinia'
@@ -14,6 +15,7 @@ import { useNodeStore } from '@/stores/node'
 // Импортируем наши вынесенные утилиты
 import { parseContent, withUrls } from './parsers'
 import {
+	attachmentBlocks,
 	fileToContent,
 	editorBlockToContent,
 	buildContentFromPayload,
@@ -251,7 +253,13 @@ export const useMessagesStore = defineStore('messages', () => {
 			const nodeStore = useNodeStore()
 			const targetChatId = chatId || nodeStore.activeChatId || 'hello'
 
-			const parts = await Promise.all(blocks.map(editorBlockToContent))
+			const parts = (await Promise.all(blocks.map(async block => {
+        if (block.type === "file" && block.file) return attachmentBlocks(block.file, block.name)
+        if (block.type === "text" && block.variant === "normal") {
+          return parseChatMarkdown(block.text).map(part => ({ ...part, align: block.align, highlight: block.highlight }))
+        }
+        return editorBlockToContent(block)
+      }))).flat()
 			const content = parts.filter((p): p is AnyMessageContent => p !== null)
 			const text = draftText.value
 			if (!content.length) return

@@ -2,7 +2,8 @@
 import type { MenuActionItem, MenuVariant } from "@/types/menu";
 
 import type { Message } from "@/types/message";
-import { MessageSquare, Copy, CheckSquare, Star, Tags, Forward, Edit3, Trash2 } from "lucide-vue-next";
+import { saveMessageMarkdown } from "@/utils/messageMarkdown";
+import { Download, MessageSquare, Copy, CheckSquare, Star, Tags, Forward, Edit3, Trash2 } from "lucide-vue-next";
 
 export interface MessageMenuHandlers {
   onReply: (message: Message) => void;
@@ -47,6 +48,10 @@ export function getMessageMenuItems(
         }
       },
     },
+    ...(message.content.some(block => block.type !== "code") ? [{
+      id: "save-markdown", label: "Сохранить как Markdown (.md)", icon: Download,
+      action: () => saveMessageMarkdown(message).catch(() => window.alert("Не удалось сохранить сообщение.")),
+    }] : []),
     {
       id: "forward",
       label: "Переслать",

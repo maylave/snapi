@@ -3,6 +3,7 @@ import { onMounted, ref } from "vue";
 import { api } from "@/api/client";
 import type { AttachmentFailure } from "@/api/protocol";
 import UiButton from "@/components/ui/UiButton.vue";
+import UiInput from "@/components/ui/UiInput.vue";
 import ConfirmAction from "@/components/ui/ConfirmAction.vue";
 import { useDeviceNamesStore } from "@/stores/deviceNames";
 
@@ -57,15 +58,14 @@ onMounted(() => { if (props.control === "folder") void loadFolder(); });
 <template>
   <div class="grid min-w-0 max-w-full gap-2">
     <form v-if="control === 'folder'" class="flex flex-wrap gap-2" @submit.prevent="askToSave">
-      <input v-model="directory" aria-label="Полный путь к папке" placeholder="Полный путь к существующей папке"
-        class="min-w-0 grow rounded-lg border border-(--menu-border) bg-(--color-surface-container-lowest) px-3 py-2 text-sm" />
-      <UiButton label="Применить" :disabled="busy || directory.trim() === saved" @click="askToSave" />
+      <UiInput v-model="directory" aria-label="Полный путь к папке" placeholder="Путь к папке" class="folder-input" />
+      <UiButton class="attachment-button attachment-button--apply" label="Применить" :disabled="busy || directory.trim() === saved" @click="askToSave" />
       <ConfirmAction :open="confirming" title="Папка входящих файлов"
         :message="directory.trim() ? 'Сохранять дополнительные копии новых вложений в эту папку?\n' + directory.trim() : 'Отключить сохранение дополнительных копий?'"
         @decision="confirmSave" />
     </form>
     <template v-else>
-      <UiButton :label="historyOpen ? 'Обновить список' : 'Показать историю'" :disabled="busy" @click="showHistory" />
+      <UiButton class="attachment-button justify-self-end" :label="historyOpen ? 'Обновить список' : 'Показать историю'" :disabled="busy" @click="showHistory" />
       <p v-if="historyOpen && !busy && !failures.length && !error" class="text-xs text-on-surface-variant">Неудачных передач пока нет.</p>
       <ul v-if="historyOpen && failures.length" class="grid max-h-64 gap-2 overflow-auto text-xs">
         <li v-for="(item, index) in failures" :key="index" class="rounded-lg border border-(--menu-border) px-3 py-2 wrap-anywhere">
@@ -75,6 +75,43 @@ onMounted(() => { if (props.control === "folder") void loadFolder(); });
         </li>
       </ul>
     </template>
-    <p v-if="error || status" role="status" class="text-xs text-on-surface-variant">{{ error || status }}</p>
+    <p v-if="error || status" role="status" class="text-xs" :class="error ? 'text-error' : 'text-on-surface-variant'">{{ error || status }}</p>
   </div>
 </template>
+
+<style scoped>
+.folder-input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: none;
+  background: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+}
+
+.folder-input::placeholder {
+  color: var(--color-on-surface-variant);
+  opacity: 1;
+}
+
+.attachment-button {
+  --color-surface-container-lowest: var(--color-surface-container-high);
+}
+
+.attachment-button--apply:not(:disabled) {
+  --color-surface-container-lowest: color-mix(in srgb, var(--color-accent) 18%, var(--color-surface-container-high));
+}
+
+.attachment-button:hover:not(:disabled) {
+  --color-surface-container-lowest: color-mix(in srgb, var(--color-accent) 24%, var(--color-surface-container-high));
+}
+
+.attachment-button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.attachment-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+</style>

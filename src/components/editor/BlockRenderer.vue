@@ -40,6 +40,10 @@ const TEXT_VARIANT_CLASS: Record<TextVariant, string> = {
   normal: "text-(length:--font-size-body-lg) leading-relaxed",
   h1: "text-(length:--font-size-headline-lg) font-semibold leading-tight tracking-tight",
   h2: "text-(length:--font-size-headline-md) font-medium leading-snug",
+  h3: "text-lg font-semibold",
+  h4: "text-base font-semibold",
+  h5: "text-sm font-semibold",
+  h6: "text-xs font-semibold",
   quote:
     "border-l-2 border-accent/60 pl-4 text-(length:--font-size-body-lg) leading-relaxed italic text-on-surface-variant",
 };

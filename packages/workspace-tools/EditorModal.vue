@@ -38,6 +38,7 @@ const {
   contextMenu,
   currentBlock,
   canSend,
+  sendError,
   isChecking,
   issues,
   lastReport,
@@ -208,7 +209,7 @@ const {
             </div>
           </div>
 
-          <!-- Кнопка ОТПРАВИТЬ -->
+          <p v-if="sendError" role="alert" class="px-8 pb-4 text-sm text-rose-400">{{ sendError }}</p>
           <button
             type="button"
             title="Отправить в чат (Ctrl+Enter)"

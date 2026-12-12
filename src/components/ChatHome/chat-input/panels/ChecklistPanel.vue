@@ -4,6 +4,7 @@ import { ref, watch } from "vue";
 import { X, Check, ListTodo } from "lucide-vue-next";
 
 const props = defineProps<{
+  initialStyle?: "task" | "bullet" | "number";
   initialTitle?: string;
   initialItems?: Array<{ text: string; done: boolean }>;
 }>();
@@ -13,6 +14,7 @@ const emit = defineEmits<{
   confirm: [
     payload: {
       title: string;
+      style: "task" | "bullet" | "number";
       items: Array<{ text: string; done: boolean }>;
     },
   ];
@@ -23,7 +25,8 @@ const formatItemsToText = (items?: Array<{ text: string; done: boolean }>) => {
   return items.map((i) => `${i.done ? "- [x]" : "- [ ]"} ${i.text}`).join("\n");
 };
 
-const title = ref(props.initialTitle || "Чек-лист");
+const style = ref(props.initialStyle ?? "task");
+const title = ref(props.initialTitle || "");
 const textContent = ref(formatItemsToText(props.initialItems));
 
 watch(
@@ -65,7 +68,8 @@ const handleConfirm = () => {
   });
 
   emit("confirm", {
-    title: title.value.trim() || "Чек-лист",
+    title: title.value.trim() || (style.value === "task" ? "Чек-лист" : "Список"),
+    style: style.value,
     items,
   });
 };
@@ -99,7 +103,11 @@ const handleConfirm = () => {
       </button>
     </div>
 
-    <!-- Поле ввода пунктов -->
+    <select v-model="style" aria-label="Вид списка" class="self-start rounded-lg bg-(--input-bg) px-2 py-1 text-xs">
+      <option value="task">С галочками</option>
+      <option value="bullet">С маркерами</option>
+      <option value="number">Нумерованный</option>
+    </select>
     <textarea
       v-model="textContent"
       rows="3"

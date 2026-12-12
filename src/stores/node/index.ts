@@ -38,7 +38,34 @@ export const useNodeStore = defineStore('node', () => {
 		await fetchNodes();
 	});
 
+	let treeRevision = 0
+
+	function upsertNode(node: AppNode) {
+		const index = nodes.value.findIndex(item => item.id === node.id)
+		if (index === -1) nodes.value.push(node)
+		else nodes.value[index] = node
+	}
+
+	api.on("chat:created", ({ node }) => {
+		treeRevision++
+		upsertNode(mapChatNodeToAppNode(node))
+	})
+
+	api.on("chat:moved", ({ id, newParentId }) => {
+		treeRevision++
+		const node = nodes.value.find(item => item.id === String(id))
+		if (node) node.parentId = newParentId || undefined
+	})
+
+	api.on("chat:deleted", ({ id }) => {
+		treeRevision++
+		const removed = new Set(collectNodeIds(nodes.value, String(id)))
+		nodes.value = nodes.value.filter(node => !removed.has(node.id))
+		if (removed.has(activeChatId.value)) void selectChat("")
+	})
+
 	api.on("chat:updated", ({ id, updates }) => {
+		treeRevision++
 		const node = nodes.value.find(item => item.id === String(id))
 		if (!node) return
 		if (typeof updates.name === "string") node.label = updates.name
@@ -50,7 +77,12 @@ export const useNodeStore = defineStore('node', () => {
 	// --- ACTIONS ---
 	async function fetchNodes() {
 		try {
-			const serverNodes = await api.request('chat:load')
+			let serverNodes
+			let revision
+			do {
+				revision = treeRevision
+				serverNodes = await api.request('chat:load')
+			} while (revision !== treeRevision)
 			if (Array.isArray(serverNodes)) {
 				nodes.value = serverNodes.map(mapChatNodeToAppNode)
 				const last = restoreChatId
@@ -145,7 +177,11 @@ export const useNodeStore = defineStore('node', () => {
 			})
 
 			if (created?.id) {
-				localNode.id = String(created.id)
+				const savedNode = mapChatNodeToAppNode(created)
+				nodes.value = nodes.value.filter(node => node.id !== tempId)
+				upsertNode(savedNode)
+				if (savedNode.type === 'chat') await selectChat(savedNode.id)
+				return savedNode
 			} else if (params.requireServer) {
 				throw Error("Сервер не вернул идентификатор чата")
 			}

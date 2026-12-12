@@ -122,6 +122,7 @@ export interface ApiActions {
     req: { chatId: string; content: MessageContent };
     res: ServerMessage;
   };
+  "message:check": { req: { chatId: string; messageId: string; itemId: string; checked: boolean }; res: { success: boolean } };
   "message:edit": {
     req: { messageId: string; newContent: MessageContent };
     res: unknown;

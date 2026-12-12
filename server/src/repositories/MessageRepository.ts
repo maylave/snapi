@@ -33,6 +33,30 @@ function parseMessageId(fullId: string) {
   };
 }
 
+export interface ChecklistChange {
+  chatId: string;
+  messageId: string;
+  itemId: string;
+  checked: boolean;
+}
+
+export interface ChecklistVersion { counter: number; actor: string }
+
+export function validVersion(version: ChecklistVersion | undefined) {
+  return !!version && Number.isSafeInteger(version.counter) && version.counter > 0 &&
+    typeof version.actor === "string" && version.actor.length > 0 && version.actor.length <= 160;
+}
+
+function checklistItems(content: any) {
+  return (Array.isArray(content?.blocks) ? content.blocks : []).flatMap((block: any) =>
+    block?.type === "checklist" && (!block.style || block.style === "task") && Array.isArray(block.items) ? block.items : []);
+}
+
+function newer(version: ChecklistVersion, previous?: ChecklistVersion) {
+  return !validVersion(previous) || version.counter > previous!.counter ||
+    (version.counter === previous!.counter && version.actor > previous!.actor);
+}
+
 export function chatsReferencingFile(fileId: string): string[] {
   return db.selectDistinct({ chatId: messages.nodeId }).from(messages)
     .where(sql`exists (
@@ -125,6 +149,34 @@ export class MessageDbService {
       .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId)));
 
     return mapMessageV2(msg);
+  }
+
+  changeChecklist(change: ChecklistChange, actor: string, remoteVersion?: ChecklistVersion) {
+    const { deviceId, midNum } = parseMessageId(change.messageId);
+    const where = and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId), eq(messages.nodeId, change.chatId));
+    return db.transaction(tx => {
+      const row = tx.select().from(messages).where(where).get();
+      const content = typeof row?.content === "string" ? JSON.parse(row.content) : row?.content;
+      const item = checklistItems(content).find((entry: any) => entry?.id === change.itemId);
+      if (!item) return null;
+      const version = remoteVersion ?? { counter: (item.version?.counter ?? 0) + 1, actor };
+      if (!validVersion(version) || !newer(version, item.version)) return null;
+      item.isChecked = change.checked;
+      item.version = version;
+      tx.update(messages).set({ content }).where(where).run();
+      return { content, version };
+    });
+  }
+
+  mergeChecklistHistory(message: any, incoming: any) {
+    let result;
+    for (const item of checklistItems(incoming)) {
+      if (!validVersion(item?.version) || typeof item.isChecked !== "boolean" || typeof item.id !== "string") continue;
+      const saved = this.changeChecklist({ chatId: message.chatId, messageId: message.id,
+        itemId: item.id, checked: item.isChecked }, item.version.actor, item.version);
+      if (saved) result = saved.content;
+    }
+    return result;
   }
 
   async saveRawMessage(messageObj: any) {

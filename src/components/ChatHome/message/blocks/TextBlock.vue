@@ -4,6 +4,7 @@ import { computed, ref } from "vue";
 import type { TextContent } from "@/types/message";
 import { splitChatLinks, type ChatLink } from "@/utils/chatLinks";
 import { openChatLink } from "@/composables/useChatLinks";
+import { renderMarkdown } from "@/utils/chatMarkdown";
 import ColorBlock from "./ColorBlock.vue";
 
 const props = defineProps<{
@@ -45,6 +46,8 @@ const variantClasses = computed(() => {
       return "text-lg font-bold tracking-tight";
     case "h2":
       return "text-base font-semibold";
+    case "h3": case "h4": case "h5": case "h6":
+      return "font-semibold";
     case "quote":
       return "border-l-2 border-sky-400/60 pl-3 italic opacity-85";
     default:
@@ -66,7 +69,8 @@ const alignClasses = computed(() => {
 
 <template>
   <!-- Если ввели только HEX / RGB коды — рисуем закругленный квадрат (деленный пополам/на части) -->
-  <div v-if="isPureColorMessage" class="-mx-3.5 -my-2.5">
+  <div v-if="block.markdown" class="md-content" v-html="renderMarkdown(block.text)" />
+  <div v-else-if="isPureColorMessage" class="-mx-3.5 -my-2.5">
     <ColorBlock :colors="extractedColors" />
   </div>
 
@@ -92,3 +96,9 @@ const alignClasses = computed(() => {
     </div>
   </div>
 </template>
+<style scoped>
+.md-content :deep(ul) { list-style: disc; padding-inline-start: 1.4em }
+.md-content :deep(ol) { list-style: decimal; padding-inline-start: 1.4em }
+.md-content :deep(blockquote) { border-inline-start: 2px solid currentColor; padding-inline-start: .7em }
+.md-content :deep(a) { text-decoration: underline }
+</style>

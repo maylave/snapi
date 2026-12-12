@@ -4,7 +4,9 @@ import type { AnyMessageContent, Message } from "@/types/message";
 import type { EditorBlock } from "@/types/editor.types";
 import type { ChatAttachment } from "@/config/chatInput";
 import { chatTextFileThreshold } from "@/config/chatFileViewers";
-import { parseMessageContentWithCode } from "@/utils/codeDetection";
+import { tableMarkdown } from "@/utils/messageMarkdown";
+import { parseChatMarkdown, parseMarkdownDocument } from "@/utils/chatMarkdown";
+import { getChatFileViewer, maxSourcePreviewBytes } from "@/config/chatFileViewers";
 
 export const fileToContent = async (
   file: File,
@@ -30,6 +32,25 @@ export const fileToContent = async (
     fileId: up.id,
   };
 };
+
+export async function attachmentBlocks(file: File, title?: string): Promise<AnyMessageContent[]> {
+  const viewer = getChatFileViewer(file.name);
+  if (viewer?.language === "markdown" || file.type.split(";")[0]?.toLowerCase() === "text/markdown") {
+    return parseMarkdownDocument(await file.text());
+  }
+  const original = await fileToContent(file, title);
+  if (!viewer || file.size > maxSourcePreviewBytes) return [original];
+  const source = await file.text();
+  if (!source.trim()) return [original];
+  if (viewer.language && viewer.language !== "plaintext") {
+    return [{ type: "code", language: viewer.language, fileName: file.name, code: source }, original];
+  }
+  if (!viewer.language) {
+    const blocks = parseChatMarkdown(source);
+    if (blocks.some(block => block.type !== "text" || block.variant)) return [...blocks, original];
+  }
+  return [original];
+}
 
 /** Преобразование блока редактора в формат сообщения */
 export const editorBlockToContent = async (
@@ -112,7 +133,7 @@ export const buildContentFromPayload = async (payload: {
   const text = payload.text;
 
   const attachments = await Promise.all(
-    payload.attachments.map(async (att): Promise<AnyMessageContent | null> => {
+    payload.attachments.map(async (att): Promise<AnyMessageContent | AnyMessageContent[] | null> => {
       if (att.kind === "code") {
         if (!att.code?.content?.trim()) return null;
         return {
@@ -126,8 +147,9 @@ export const buildContentFromPayload = async (payload: {
         return {
           type: "checklist",
           title: att.title,
-          items: att.todoList.map((item, idx) => ({
-            id: `${idx}-${Date.now()}`,
+          style: att.listStyle,
+          items: att.todoList.map((item) => ({
+            id: crypto.randomUUID(),
             text: item.text,
             isChecked: item.done,
           })),
@@ -142,7 +164,7 @@ export const buildContentFromPayload = async (payload: {
           text: `${att.title ? att.title + ": " : ""}${att.url}`,
         };
       }
-      if (att.file) return fileToContent(att.file, att.title);
+      if (att.file) return attachmentBlocks(att.file, att.title);
       if (att.savedMedia) return att.savedMedia;
       if (att.kind === "file" && att.title) {
         return {
@@ -162,20 +184,12 @@ export const buildContentFromPayload = async (payload: {
     }),
   );
 
-  const textBlocks: AnyMessageContent[] = text.trim().length > chatTextFileThreshold
+  const textBlocks = parseChatMarkdown(text);
+  const plain = textBlocks.every(block => block.type === "text" && !block.variant);
+  const body = text.trim().length > chatTextFileThreshold && plain
     ? [await fileToContent(new File([text], "message.txt", { type: "text/plain" }))]
-    : parseMessageContentWithCode(text).map((block): AnyMessageContent => {
-        if (block.type === "code" && block.code) {
-          return {
-            type: "code",
-            language: block.language || "plaintext",
-            fileName: block.fileName || "snippet.txt",
-            code: block.code,
-          };
-        }
-        return { type: "text", text: block.text || "" };
-      });
-  return [...textBlocks, ...attachments.filter((block) => block !== null)];
+    : textBlocks;
+  return [...body, ...attachments.flat().filter(block => block !== null)];
 };
 
 /** Преобразование существующего сообщения в текст инпута и трей вложений для редактирования */
@@ -186,9 +200,12 @@ export const messageToChatInputPayload = (
   const attachments: ChatAttachment[] = [];
 
   for (const block of msg.content) {
-    if (block.type === "text") {
-      const t = (block as any).text || "";
+    if (block.type === "text" && "text" in block) {
+      const prefix = /^h[1-6]$/.test(block.variant ?? "") ? "#".repeat(Number(block.variant!.slice(1))) + " " : "";
+      const t = prefix + (block.text || "");
       text = text ? `${text}\n${t}` : t;
+    } else if (block.type === "table" && "rows" in block) {
+      text = [text, tableMarkdown(block.rows)].filter(Boolean).join("\n\n");
     } else if (block.type === "code") {
       const cb = block as any;
       attachments.push({
@@ -215,7 +232,8 @@ export const messageToChatInputPayload = (
       attachments.push({
         id: `att-edit-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         kind: "todo",
-        title: chk.title || "Чек-лист",
+        title: chk.title || "",
+        listStyle: chk.style,
         subtitle: `${chk.items?.length || 0} задач(и)`,
         todoList: (chk.items || []).map((it: any) => ({
           text: it.text || "",

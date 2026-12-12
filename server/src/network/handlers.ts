@@ -38,6 +38,11 @@ export async function handleTextPacket(
     return;
   }
 
+  if (message.type === "CHECKLIST_ITEM") {
+    if (activeDeviceSockets.get(peerId) === ws) await messageController.setChecklistItem(message, peerId, message.version);
+    return;
+  }
+
   if (message.type === "MESSAGE_TYPING") {
     const { chatId, typing } = message;
     if (typeof chatId === "string" && chatId && typeof typing === "boolean" &&

@@ -219,8 +219,8 @@ export class FileManager {
     if (meta.fileId) {
       try {
         fs.mkdirSync(FILES_DIR, {recursive:true});
-        fs.writeFileSync(path.join(FILES_DIR, meta.fileId), data);
-        fs.writeFileSync(path.join(FILES_DIR, meta.fileId + ".json"), JSON.stringify({name:meta.fileName,mime,size:data.byteLength}));
+        fs.writeFileSync(path.join(FILES_DIR, meta.fileId), data, { flush: true });
+        fs.writeFileSync(path.join(FILES_DIR, meta.fileId + ".json"), JSON.stringify({name:meta.fileName,mime,size:data.byteLength}), { flush: true });
         try { exportReceivedAttachment(meta.fileName, data); }
         catch {
           recordTransferFailure({ fileId: meta.fileId, fileName: meta.fileName, direction: "download",

@@ -1,5 +1,6 @@
+import { keepAttachment } from "../services/localRetention.js";
 import { logDiagnostic } from "../services/diagnostics.js";
-import { createReadStream, createWriteStream } from "node:fs";
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, createReadStream, createWriteStream } from "node:fs";
 import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -13,15 +14,29 @@ export const LEGACY_UPLOADS_DIR = activeProfileId === "legacy"
   ? path.resolve("uploads")
   : path.join(profileDataDir, "uploads");
 
-export const FILES_DIR = activeProfileId === "legacy"
-  ? path.resolve("data/files")
-  : path.join(profileDataDir, "data", "files");
+export const FILES_DIR = path.join(profileDataDir, "data", "files");
+const oldFiles = path.resolve("data/files");
+if (activeProfileId === "legacy" && oldFiles !== FILES_DIR && existsSync(oldFiles)) {
+  mkdirSync(FILES_DIR, { recursive: true });
+  for (const name of readdirSync(oldFiles)) {
+    if (!/^[a-f0-9-]{36}(?:\.json)?$/i.test(name)) continue;
+    try {
+      copyFileSync(path.join(oldFiles, name), path.join(FILES_DIR, name), constants.COPYFILE_EXCL);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") logDiagnostic("attachment.migration.failed", name);
+    }
+  }
+}
 const liveFiles = new Map<string, { data: Buffer; name: string; mime: string; size: number }>();
 const liveFileBudget = 128 * 1024 * 1024;
 let liveBytes = 0;
 
 export function hasLiveFile(id: string, size: number) {
-  return liveFiles.get(id)?.size === size;
+  const item = liveFiles.get(id);
+  if (!item || item.size !== size) return false;
+  const image = item.mime.startsWith("image/") ||
+    (item.mime === "application/octet-stream" && /\.(avif|gif|jpe?g|png|svg|webp)$/i.test(item.name));
+  return !keepAttachment(image);
 }
 
 export function rememberLiveFile(id: string, data: Buffer, name: string, mime: string) {
@@ -53,11 +68,12 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
     const name = url.searchParams.get("name") ?? "file";
     const mime = req.headers["content-type"] ?? "application/octet-stream";
 
-    await pipeline(req, createWriteStream(path.join(FILES_DIR, id)));
+    await pipeline(req, createWriteStream(path.join(FILES_DIR, id), { flush: true }));
     const { size } = await stat(path.join(FILES_DIR, id));
     await writeFile(
       path.join(FILES_DIR, `${id}.json`),
       JSON.stringify({ name, mime, size }),
+      { flush: true },
     );
 
     sendJson(res, 201, { id, name, mime, size });

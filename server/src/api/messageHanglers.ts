@@ -34,6 +34,11 @@ export function registerMessageHandlers(messageController: MessageController) {
     return await messageController.sendMessage(chatId, content);
   });
 
+  appServer.register("message:check", async data => {
+    await messageController.setChecklistItem(data);
+    return { success: true };
+  });
+
   appServer.register("message:edit", async (data) => {
     const { messageId, newContent } = data;
     return await messageController.editMessage(messageId, newContent);

@@ -75,7 +75,9 @@ export function useEditorModal(
     blocks.value.find((b) => b.id === focusedId.value),
   );
 
-  const canSend = computed(() =>
+  const sending = ref(false);
+  const sendError = ref("");
+  const canSend = computed(() => !sending.value &&
     blocks.value.some((b) => {
       if (b.type === "text") return b.text.trim().length > 0;
       if (b.type === "code") return b.code.trim().length > 0;
@@ -283,10 +285,19 @@ export function useEditorModal(
     }
   };
 
-  const handleSendToChat = () => {
+  const handleSendToChat = async () => {
     if (!canSend.value) return;
     const rawBlocks = toRaw(blocks.value);
-    messagesStore.sendFromEditor(rawBlocks);
+    sending.value = true;
+    sendError.value = "";
+    try {
+      await messagesStore.sendFromEditor(rawBlocks);
+    } catch (reason) {
+      sendError.value = reason instanceof Error ? reason.message : "Не удалось отправить заметку";
+      return;
+    } finally {
+      sending.value = false;
+    }
     emit("save", rawBlocks);
 
     const fresh = createText();
@@ -321,6 +332,7 @@ export function useEditorModal(
     contextMenu,
     currentBlock,
     canSend,
+    sendError,
     isChecking,
     issues,
     lastReport,
