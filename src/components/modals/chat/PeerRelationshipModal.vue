@@ -17,11 +17,13 @@ const modal = useModalStore()
 const nodes = useNodeStore()
 const target = computed(() => modal.payload as Target | null)
 const kind = ref<'personal' | 'contact'>('contact')
+const syncAll = ref(false)
 const busy = ref(false)
 const error = ref('')
 watch(
 	target,
 	peer => {
+		syncAll.value = false
 		kind.value = peer?.contact === false ? 'personal' : 'contact'
 	},
 	{ immediate: true }
@@ -30,6 +32,8 @@ watch(
 async function save() {
 	const peer = target.value
 	if (!peer || busy.value) return
+	const relationship = kind.value
+	const grantAll = relationship === 'personal' && syncAll.value
 	busy.value = true
 	error.value = ''
 	try {
@@ -45,9 +49,16 @@ async function save() {
 		}
 		const { chatId } = await api.request('device:relationship:set', {
 			deviceId: peer.deviceId,
-			kind: kind.value,
+			kind: relationship,
 			reply: peer.reply
 		})
+		if (grantAll) {
+			await api.request('device:access:set', {
+				deviceId: peer.deviceId,
+				mode: 'all',
+				minutes: 0
+			})
+		}
 		if (chatId) {
 			await nodes.fetchNodes()
 			await nodes.selectChat(chatId)
@@ -130,7 +141,7 @@ async function save() {
 					<span class="flex-1">
 						<strong class="block">Моё устройство</strong>
 						<small>
-							Доверенное подключение. Доступ к чатам настраивается отдельно.
+							Выберите, какие данные передавать.
 						</small>
 					</span>
 					<input
@@ -139,6 +150,13 @@ async function save() {
 						value="personal"
 						class="accent-(--color-accent)"
 					/>
+				</label>
+				<label v-if="kind === 'personal'" class="flex items-start gap-3 p-2">
+					<input v-model="syncAll" type="checkbox" class="mt-1 accent-(--color-accent)" />
+					<span>
+						<strong class="block">Синхронизировать все чаты</strong>
+						<small>Открыть доступ к истории и вложениям до отключения в настройках. Включите на обоих устройствах.</small>
+					</span>
 				</label>
 			</fieldset>
 			<p
@@ -164,7 +182,7 @@ async function save() {
 						? 'Подключаем…'
 						: kind === 'contact'
 							? 'Добавить контакт'
-							: 'Разрешить подключение'
+							: syncAll ? 'Подключить и синхронизировать' : 'Только подключить'
 				}}
 			</button>
 		</form>
