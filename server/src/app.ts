@@ -756,7 +756,7 @@ export async function startApp() {
 
 	appServer.addRoute(pluginRoutes)
 
-	await loadExtensions({
+	const metadata = await loadExtensions({
 		server: appServer,
 		messages: messageController,
 		chats: chatController,
@@ -814,6 +814,7 @@ export async function startApp() {
 	}
 
 	await appServer.start(preferredPort, {
+		metadata,
 		allowedOrigins: [
 			'http://localhost:5173',
 

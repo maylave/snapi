@@ -22,6 +22,7 @@ export type HttpRoute = (
  */
 export interface WsStartOptions {
 	host?: string
+	metadata?: Record<string, unknown>
 
 	/**
 	 * Разрешённые Origin для браузерных клиентов.
@@ -58,19 +59,15 @@ export class WsServerManager {
 	/**
 	 * Сохранение конфигурации сервера.
 	 */
-	private savePortConfig(port: number) {
+	private savePortConfig(port: number, metadata: Record<string, unknown>) {
 		const payload = JSON.stringify(
 			{
+				...metadata,
 				port,
 
 				wsUrl: `ws://127.0.0.1:${port}`,
 
 				httpUrl: `http://127.0.0.1:${port}`,
-
-				ai: {
-					enabled: false,
-					protocolVersion: 1
-				},
 
 				pid: process.pid,
 
@@ -117,6 +114,7 @@ export class WsServerManager {
 		{
 			host = '127.0.0.1',
 			allowedOrigins = [],
+			metadata = {},
 			autoPort = true
 		}: WsStartOptions = {}
 	): Promise<number> {
@@ -331,7 +329,7 @@ export class WsServerManager {
 
 					console.log(`[WS Server] Запущен на ws://${host}:${this.activePort}`)
 
-					this.savePortConfig(this.activePort)
+					this.savePortConfig(this.activePort, metadata)
 
 					resolve(this.activePort)
 				})

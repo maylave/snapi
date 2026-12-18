@@ -17,13 +17,16 @@ export interface ExtensionContext {
 }
 
 export async function loadExtensions(context: ExtensionContext, env = process.env) {
+	const metadata = { ai: { enabled: false, protocolVersion: 1 } }
 	const token = env.SNAPI_MCP_TOKEN
-	if (!token && !(env.SNAPI_AI_DEV === '1' && context.profiles().activeId)) return
+	if (!token && !(env.SNAPI_AI_DEV === '1' && context.profiles().activeId)) return metadata
 
 	try {
 		const { installMcp } = await import('./mcp/index.js')
 		installMcp(context, token)
+		metadata.ai.enabled = true
 	} catch (error) {
 		console.error('[MCP] Extension disabled', error instanceof Error ? error.message : 'Startup failed')
 	}
+	return metadata
 }
