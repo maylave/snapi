@@ -82,37 +82,68 @@ const sendJson = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
+function resolveMime(name: string, mime: string) {
+  const extension = path.extname(name).slice(1).toLowerCase();
+  if (mime !== "application/octet-stream" || !Object.hasOwn(mediaTypes, extension)) return mime;
+  return mediaTypes[extension] ?? mime;
+}
+
+async function saveUpload(input: import("node:stream").Readable, name: string, mime: string, length?: number) {
+  await mkdir(FILES_DIR, { recursive: true });
+  const id = randomUUID();
+  const file = path.join(FILES_DIR, id);
+  const temporary = file + ".part";
+  let size = 0;
+  let reservation: ReturnType<typeof reserveUpload> | undefined;
+  try {
+    reservation = reserveUpload(length);
+    const maxBytes = reservation.maxBytes;
+    await pipeline(input, async function* (source) {
+      for await (const chunk of source) {
+        size += chunk.length;
+        if (size > maxBytes) throw new StorageLimitError();
+        yield chunk;
+      }
+    }, createWriteStream(temporary, { flush: true }));
+    await writeFile(file + ".json", JSON.stringify({ name, mime, size }), { flush: true });
+    await rename(temporary, file);
+    return { id, name, mime: resolveMime(name, mime), size };
+  } catch (error) {
+    await Promise.allSettled([rm(temporary, { force: true }), rm(file + ".json", { force: true })]);
+    throw error;
+  } finally {
+    reservation?.release();
+  }
+}
+
+export const attachments = {
+  save: saveUpload,
+  async get(id: string) {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid file ID");
+    const file = path.join(FILES_DIR, id);
+    const meta = JSON.parse(await readFile(file + ".json", "utf8"));
+    const info = await stat(file);
+    if (!info.isFile() || info.size !== meta.size) throw new Error("Attachment incomplete");
+    return { id, name: String(meta.name), mime: resolveMime(meta.name, meta.mime), size: info.size };
+  },
+  async discard(id: string) {
+    if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error("Invalid file ID");
+    const file = path.join(FILES_DIR, id);
+    await Promise.all([rm(file, { force: true }), rm(file + ".json", { force: true })]);
+  },
+};
+
 export const fileRoutes: HttpRoute = async (req, res, url) => {
   // Загрузка: POST /files?name=photo.png  (тело запроса — сам файл)
   if (req.method === "POST" && url.pathname === "/files") {
-    await mkdir(FILES_DIR, { recursive: true });
-    const id = randomUUID();
-    const name = url.searchParams.get("name") ?? "file";
-    const mime = req.headers["content-type"] ?? "application/octet-stream";
-
-    const file = path.join(FILES_DIR, id);
-    const temporary = file + ".part";
-    let size = 0;
-    let reservation: ReturnType<typeof reserveUpload> | undefined;
     try {
-      reservation = reserveUpload(req.headers["content-length"] === undefined ? undefined : Number(req.headers["content-length"]));
-      const maxBytes = reservation.maxBytes;
-      await pipeline(req, async function* (source) {
-        for await (const chunk of source) {
-          size += chunk.length;
-          if (size > maxBytes) throw new StorageLimitError();
-          yield chunk;
-        }
-      }, createWriteStream(temporary, { flush: true }));
-      await writeFile(file + ".json", JSON.stringify({ name, mime, size }), { flush: true });
-      await rename(temporary, file);
-      sendJson(res, 201, { id, name, mime, size });
+      const length = req.headers["content-length"];
+      const file = await saveUpload(req, url.searchParams.get("name") ?? "file",
+        req.headers["content-type"] ?? "application/octet-stream", length === undefined ? undefined : Number(length));
+      sendJson(res, 201, file);
     } catch (error) {
-      await Promise.allSettled([rm(temporary, { force: true }), rm(file + ".json", { force: true })]);
       if (!(error instanceof StorageLimitError)) throw error;
       if (!res.destroyed) sendJson(res, 507, { error: error.message });
-    } finally {
-      reservation?.release();
     }
     return true;
   }
@@ -130,8 +161,7 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
         const info = await stat(file);
         if (!info.isFile() || info.size !== meta.size) throw new Error("Attachment incomplete");
       }
-      const extension = path.extname(meta.name).slice(1).toLowerCase();
-      const mime = meta.mime === "application/octet-stream" && Object.hasOwn(mediaTypes, extension) ? mediaTypes[extension] : meta.mime;
+      const mime = resolveMime(meta.name, meta.mime);
       const inline = !url.searchParams.has("download") && INLINE_TYPES.test(mime);
       const range = inline && req.headers.range ? readRange(req.headers.range, meta.size) : undefined;
       if (range === null) {

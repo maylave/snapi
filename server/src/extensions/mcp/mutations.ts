@@ -87,7 +87,7 @@ export function registerMutations(register: Register, provider: AiDataProvider, 
 		description: 'Заменить текст своей заметки по chatId и noteId, сохранив вложения',
 		inputSchema: schema({ chatId: id, noteId: id, content: { ...text, maxLength: 50000 } })
 	}, async ({ chatId, noteId, content }) => {
-		await provider.editNote(chatId, noteId, content.trim())
+		await provider.editNote(chatId, noteId, content)
 		return { chatId, noteId, updated: true }
 	})
 

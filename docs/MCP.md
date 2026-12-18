@@ -31,3 +31,24 @@ npm run dev:server
 | `notes__delete` | `chatId`, `noteId` |
 
 Используйте поле `id` из `notes__list` как `noteId`. Редактировать можно свои заметки. Новый текст заменяет все текстовые блоки одним, остальные блоки сохраняются. Удаление заметки удаляет сообщение целиком. Удаление чата или дерева папок удаляет все вложенные сообщения без возможности восстановления.
+
+## Отправка Markdown, кода и вложений
+
+Укажите `chatId` из `chat__list`. Инструмент `notes__create` принимает `content` и необязательный `format`. Доступны `text`, `markdown` и `code`. Для блока кода можно передать `language` и `fileName`.
+
+```json
+{"chatId":"ID","format":"code","language":"python","fileName":"demo.py","content":"print(42)"}
+```
+
+Для передачи оригинала используйте `files__send`. Поле `caption` добавляет подпись. Передайте ровно один источник.
+
+- `name` и `text` для файла UTF-8 до 250 000 символов, например `README.md`.
+- `name` и `base64` для двоичных данных до 768 КиБ без префикса data URI. Расширение определяет вид вложения.
+- `fileId` из загрузки в активный профиль Snapi. Клиент может отправить большой файл потоком через локальный HTTP API. В PowerShell замените порт и путь на свои.
+
+```powershell
+$upload = Invoke-RestMethod -Uri 'http://127.0.0.1:3001/files?name=video.mp4' -Method Post -InFile '.\video.mp4' -ContentType 'video/mp4'
+$upload.id
+```
+
+Вызовите `files__send` с `chatId` и полученным `fileId`. Передача пути к файлу через MCP не поддерживается. В ответе `notes__list` поле `attachments` содержит идентификаторы, типы и имена вложений.

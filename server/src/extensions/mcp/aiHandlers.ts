@@ -1,3 +1,4 @@
+import { fileSchema, type SendFile } from './files.js'
 import type { ExtensionContext } from '../index.js'
 import { registerMutations } from './mutations.js'
 import type { AiToolRegistry } from './AiToolRegistry.js'
@@ -17,6 +18,10 @@ export interface AiChat {
 }
 
 export interface AiNote {
+	format?: 'markdown' | 'code'
+	language?: string
+	fileName?: string
+	attachments?: { fileId: string; type: string; name: string }[]
 	id: string
 	chatId: string
 	content: string
@@ -24,6 +29,9 @@ export interface AiNote {
 }
 
 export interface CreateAiNote {
+	format?: 'text' | 'markdown' | 'code'
+	language?: string
+	fileName?: string
 	chatId: string
 	content: string
 }
@@ -53,6 +61,7 @@ export interface AiDataProvider {
 // ==========================================
 
 export interface Workspace {
+	sendFile(data: SendFile): Promise<unknown>
 	chats: ExtensionContext['chats']
 	folders(): Promise<AiChat[]>
 	create(parentId: string | null, type: 'folder' | 'chat', name: string): Promise<unknown>
@@ -87,6 +96,16 @@ export function registerAiHandlers(
 	}
 
 	registerMutations(register, provider, workspace)
+
+	register('files:send', {
+		enabled: true,
+		permission: 'files.write',
+		description: 'Отправить фото, видео, аудио или документ в чат. Передайте name и text (UTF-8) или name и base64 (до 768 КиБ). Для больших файлов загрузите байты POST /files?name=... на сервер Snapi и передайте только полученный fileId. caption — подпись.',
+		inputSchema: fileSchema
+	}, async (data, context) => {
+		context.assertChatAccess(data.chatId)
+		return workspace.sendFile(data)
+	})
 
 	const schema = (properties = {}, required: string[] = []) => ({
 		type: 'object', properties, required, additionalProperties: false
@@ -260,13 +279,6 @@ export function registerAiHandlers(
 				)
 
 				.slice(0, limit)
-
-				.map(note => ({
-					id: note.id,
-					chatId: note.chatId,
-					content: note.content,
-					createdAt: note.createdAt
-				}))
 		}
 	)
 
@@ -347,13 +359,6 @@ export function registerAiHandlers(
 				)
 
 				.slice(0, limit)
-
-				.map(note => ({
-					id: note.id,
-					chatId: note.chatId,
-					content: note.content,
-					createdAt: note.createdAt
-				}))
 		}
 	)
 
@@ -367,7 +372,7 @@ export function registerAiHandlers(
 		{
 			enabled: true,
 
-			description: 'Создаёт текстовую заметку в выбранном чате Snapi',
+			description: 'Создать заметку: текст, Markdown или блок кода. Для кода можно указать language и fileName.',
 
 			permission: 'notes.create',
 
@@ -382,6 +387,9 @@ export function registerAiHandlers(
 						description: 'Идентификатор чата'
 					},
 
+					format: { type: 'string', enum: ['text', 'markdown', 'code'] },
+					language: { type: 'string', maxLength: 64, pattern: "^[a-zA-Z0-9_+#.-]+$" },
+					fileName: { type: 'string', maxLength: 255 },
 					content: {
 						type: 'string',
 						minLength: 1,
@@ -399,16 +407,16 @@ export function registerAiHandlers(
 		async (data, context) => {
 			context.assertChatAccess(data.chatId)
 
-			const content = data.content.trim()
+			const content = data.format === 'code' ? data.content : data.content.trim()
 
-			if (!content) {
+			if (!content.trim()) {
 				throw new Error('Заметка не может быть пустой')
 			}
 
 			// Создание заметки через хранилище
 
 			const note = await provider.createNote({
-				chatId: data.chatId,
+				...data,
 
 				content
 			})

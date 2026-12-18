@@ -5,6 +5,7 @@ import type { MessageController } from '../controllers/MessageController.js'
 import type { profileState } from '../db/profileSession.js'
 
 export interface ExtensionContext {
+	files: typeof import('../api/fileRoutes.js').attachments
 	dataRoot: string
 	server: Pick<WsServerManager, 'register' | 'refreshPortConfig' | 'addRoute' | 'notify' | 'getActivePort'>
 	messages: Pick<MessageController, 'loadMessagesChunk' | 'sendMessage' | 'getMessageInChat' | 'editMessage' | 'deleteMessage'>

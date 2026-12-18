@@ -115,13 +115,18 @@ export class SnapiAiDataProvider implements AiDataProvider {
 			return null
 		}
 
-		const content = this.extractText(message.content)
-
-		if (!content) {
-			return null
-		}
-
 		const parsed = this.parseContent(message.content)
+		if (!parsed || typeof parsed !== 'object' || !('blocks' in parsed) || !Array.isArray(parsed.blocks)) return null
+		const attachments = parsed.blocks.flatMap(block => {
+			if (!['file', 'image', 'video', 'audio'].includes(block?.type) || typeof block.fileId !== 'string') return []
+			const name = block.name ?? block.alt
+			return [{ fileId: block.fileId, type: block.type, name: typeof name === 'string' ? name : block.type }]
+		})
+		const code = parsed.blocks.find(block => block?.type === 'code' && typeof block.code === 'string')
+		const text = this.extractText(parsed)
+		const markdown = parsed.blocks.some(block => block?.type === 'text' && block.markdown === true)
+		const content = text || code?.code || attachments.map(file => file.name).join('\n')
+		if (!content) return null
 
 		const createdAt =
 			typeof parsed === 'object' &&
@@ -135,6 +140,12 @@ export class SnapiAiDataProvider implements AiDataProvider {
 			id: message.id,
 			chatId: message.chatId,
 			content,
+			...(!text && code ? {
+				format: 'code' as const,
+				language: typeof code.language === 'string' ? code.language : 'plaintext',
+				fileName: typeof code.fileName === 'string' ? code.fileName : ''
+			} : markdown ? { format: 'markdown' as const } : {}),
+			...(attachments.length ? { attachments } : {}),
 
 			...(typeof createdAt === 'number' ? { createdAt } : {})
 		}
@@ -171,8 +182,13 @@ export class SnapiAiDataProvider implements AiDataProvider {
 			if (block?.type !== 'text' || typeof block.text !== 'string') return [block]
 			if (replaced) return []
 			replaced = true
-			return [{ ...block, text }]
+			return [{ ...block, text: text.trim() }]
 		})
+		if (!replaced) {
+			const code = blocks.find(block => block?.type === 'code')
+			if (code) Object.assign(code, { code: text })
+			else blocks.push({ type: 'text', text: text.trim() })
+		}
 		await this.messageController.editMessage(noteId, { ...content, blocks })
 	}
 
@@ -352,9 +368,9 @@ export class SnapiAiDataProvider implements AiDataProvider {
 
 		await this.assertChatExists(data.chatId)
 
-		const text = data.content.trim()
+		const text = data.format === 'code' ? data.content : data.content.trim()
 
-		if (!text) {
+		if (!text.trim()) {
 			throw new Error('Заметка не может быть пустой')
 		}
 
@@ -364,16 +380,10 @@ export class SnapiAiDataProvider implements AiDataProvider {
 
 		const createdAt = Date.now()
 
-		const content = {
-			createdAt,
-
-			blocks: [
-				{
-					type: 'text',
-					text
-				}
-			]
-		}
+		const block = data.format === 'code'
+			? { type: 'code', code: text, language: data.language || 'plaintext', fileName: data.fileName || '' }
+			: { type: 'text', text, markdown: data.format === 'markdown' }
+		const content = { createdAt, blocks: [block] }
 
 		// Используем существующий контроллер.
 		// Он отвечает за сохранение и уведомления UI.

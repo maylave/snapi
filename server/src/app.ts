@@ -54,7 +54,7 @@ import { handleTextPacket, handleBinaryPacket } from './network/handlers.js'
 
 import { appServer } from './api/AppServer.js'
 
-import { fileRoutes } from './api/fileRoutes.js'
+import { attachments, fileRoutes } from './api/fileRoutes.js'
 
 import { pluginRoutes } from './api/pluginRoutes.js'
 
@@ -758,6 +758,7 @@ export async function startApp() {
 	appServer.addRoute(pluginRoutes)
 
 	const metadata = await loadExtensions({
+		files: attachments,
 		dataRoot,
 		server: appServer,
 		messages: messageController,

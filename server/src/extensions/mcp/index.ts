@@ -1,5 +1,6 @@
 import type { ExtensionContext } from '../index.js'
 import { SnapiAiDataProvider } from './AiDataProvider.js'
+import { sendFile } from './files.js'
 import { AiGateway } from './AiGateway.js'
 import { AiTokenManager } from './AiTokenManager.js'
 import { AiToolRegistry } from './AiToolRegistry.js'
@@ -24,7 +25,7 @@ export function createMcp(context: ExtensionContext, hash?: string) {
 		if (hash) permissions.push(
 			'folders.read', 'folders.update', 'folders.delete',
 			'chats.create', 'chats.update', 'chats.delete',
-			'notes.update', 'notes.delete'
+			'notes.update', 'notes.delete', 'files.write'
 		)
 	}
 	if (hash) permissions.push('profiles.read', 'profiles.manage')
@@ -47,6 +48,7 @@ export function createMcp(context: ExtensionContext, hash?: string) {
 	const provider = new SnapiAiDataProvider(messages, () => listNodes('chat'))
 	registerAiHandlers(registry, gateway, provider, {
 		chats,
+		sendFile: data => sendFile(context, data),
 		folders: () => listNodes('folder'),
 		create: (parentId, type, name) => chats.createNode(parentId, type, name),
 		profiles,
