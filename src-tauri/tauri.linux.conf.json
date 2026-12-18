@@ -1,4 +1,41 @@
 {
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "dragDropEnabled": false,
+        "title": "Snapi",
+        "width": 1080,
+        "height": 720,
+        "minWidth": 320,
+        "minHeight": 600,
+        "decorations": true,
+        "transparent": false,
+        "visible": true,
+        "center": true
+      },
+      {
+        "label": "mini-chat",
+        "title": "Snapi — Быстрые заметки",
+        "url": "index.html#/mini-chat",
+        "width": 250,
+        "height": 350,
+        "minWidth": 250,
+        "minHeight": 350,
+        "resizable": true,
+        "maximizable": false,
+        "minimizable": false,
+        "decorations": false,
+        "transparent": false,
+        "alwaysOnTop": true,
+        "visible": false,
+        "focus": false,
+        "shadow": false,
+        "skipTaskbar": true,
+        "dragDropEnabled": false
+      }
+    ]
+  },
   "bundle": {
     "targets": [
       "deb"
