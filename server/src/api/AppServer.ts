@@ -1,34 +1,6 @@
 import { WsServerManager } from './wsServer.js'
-import { AiGateway } from './ai/AiGateway.js'
-import { AiTokenManager } from './ai/AiTokenManager.js'
-import { createMcpRoute } from './ai/McpRoute.js'
 
 class AppServer extends WsServerManager {
-	// ==========================================
-	// 1. ИНИЦИАЛИЗАЦИЯ AI
-	// ==========================================
-
-	public readonly aiGateway: AiGateway
-	public readonly aiTokenManager: AiTokenManager
-
-	constructor() {
-		super()
-
-		this.aiGateway = new AiGateway(this.aiTools, {
-			enabled: false,
-			maxRequestsPerMinute: 60,
-			maxAuditEntries: 1000
-		})
-
-		this.aiTokenManager = new AiTokenManager()
-
-		this.addRoute(createMcpRoute(this.aiGateway, this.aiTokenManager))
-	}
-
-	// ==========================================
-	// 2. УНИВЕРСАЛЬНЫЕ СОСТОЯНИЯ
-	// ==========================================
-
 	notifyError(message: string, details?: any) {
 		this.notify('app:error', {
 			message,
@@ -119,73 +91,6 @@ class AppServer extends WsServerManager {
 			message
 		})
 	}
-
-	// ==========================================
-	// 6. УПРАВЛЕНИЕ AI GATEWAY
-	// ==========================================
-
-	setAiEnabled(enabled: boolean): void {
-		this.aiGateway.setEnabled(enabled)
-
-		this.notifyAiStatus()
-	}
-
-	isAiEnabled(): boolean {
-		return this.aiGateway.isEnabled()
-	}
-
-	getAiStatus() {
-		return {
-			...this.aiGateway.getStatus(),
-
-			tokens: this.aiTokenManager.getStatus(),
-
-			endpoint: `http://127.0.0.1:${this.getActivePort()}/mcp`
-		}
-	}
-
-	notifyAiStatus(): void {
-		this.notify('ai:status', this.getAiStatus())
-	}
-
-	// ==========================================
-	// 7. УВЕДОМЛЕНИЯ О ДЕЙСТВИЯХ AI
-	// ==========================================
-
-	notifyAiAction(
-		agentId: string,
-		action: string,
-		status: 'success' | 'error'
-	): void {
-		this.notify('ai:action', {
-			agentId,
-			action,
-			status,
-			timestamp: Date.now()
-		})
-	}
-
-	// ==========================================
-	// 8. УПРАВЛЕНИЕ АГЕНТАМИ
-	// ==========================================
-
-	removeAiAgent(agentId: string): boolean {
-		this.aiTokenManager.revokeAgentTokens(agentId)
-
-		const removed = this.aiGateway.removeAgent(agentId)
-
-		this.notifyAiStatus()
-
-		return removed
-	}
 }
 
-// ==========================================
-// SINGLETON
-// ==========================================
-
 export const appServer = new AppServer()
-
-export const aiGateway = appServer.aiGateway
-
-export const aiTokenManager = appServer.aiTokenManager

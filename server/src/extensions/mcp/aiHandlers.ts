@@ -1,8 +1,8 @@
-import { appServer } from '../AppServer.js'
+import type { AiToolRegistry } from './AiToolRegistry.js'
 
 import type { AiToolOptions } from './types.js'
 
-import type { AiHandler } from './AiGateway.js'
+import type { AiHandler, AiGateway } from './AiGateway.js'
 
 // ==========================================
 // 1. ИНТЕРФЕЙСЫ ДАННЫХ
@@ -55,10 +55,13 @@ interface Workspace {
 	switchProfile(data: { id?: string; name?: string }): Promise<unknown>
 }
 
-export function registerAiHandlers(provider: AiDataProvider, workspace: Workspace): void {
-	const gateway = appServer.aiGateway
-
-	const registry = appServer.aiTools
+export function registerAiHandlers(
+	registry: AiToolRegistry,
+	gateway: AiGateway,
+	provider: AiDataProvider,
+	workspace: Workspace,
+	notify: (event: string, data: unknown) => void
+): void {
 
 	const register = (
 		action: string,
@@ -413,7 +416,12 @@ export function registerAiHandlers(provider: AiDataProvider, workspace: Workspac
 
 			// Уведомление об операции ИИ
 
-			appServer.notifyAiAction(context.agent.id, 'notes:create', 'success')
+			notify('ai:action', {
+				agentId: context.agent.id,
+				action: 'notes:create',
+				status: 'success',
+				timestamp: Date.now()
+			})
 
 			return {
 				success: true,

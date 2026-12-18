@@ -4,8 +4,6 @@ import path from 'node:path'
 
 import { WebSocketServer, WebSocket, type RawData } from 'ws'
 
-import { AiToolRegistry } from './ai/AiToolRegistry.js'
-import type { RegisterOptions } from './ai/types.js'
 
 type ApiHandler = (data: any, ws: WebSocket) => Promise<any>
 
@@ -49,11 +47,6 @@ export class WsServerManager {
 	protected clients = new Set<WebSocket>()
 
 	private activePort = 3000
-
-	/**
-	 * Реестр инструментов для нейросетей.
-	 */
-	public readonly aiTools = new AiToolRegistry()
 
 	/**
 	 * Получение активного порта.
@@ -338,10 +331,6 @@ export class WsServerManager {
 
 					console.log(`[WS Server] Запущен на ws://${host}:${this.activePort}`)
 
-					console.log(
-						`[AI Registry] Инструментов: ${this.aiTools.getAll().length}`
-					)
-
 					this.savePortConfig(this.activePort)
 
 					resolve(this.activePort)
@@ -352,29 +341,8 @@ export class WsServerManager {
 		})
 	}
 
-	/**
-	 * Регистрация универсального обработчика.
-	 *
-	 * Третий параметр позволяет дополнительно
-	 * зарегистрировать инструмент для нейросетей.
-	 */
-	register(
-		action: string,
-		handler: ApiHandler,
-		options?: RegisterOptions
-	): void {
-		// Обычный WebSocket-обработчик
+	register(action: string, handler: ApiHandler): void {
 		this.handlers.set(action, handler)
-
-		// Регистрация инструмента для ИИ
-		if (options?.ai?.enabled) {
-			this.aiTools.register(action, options.ai)
-
-			console.log(`[AI Registry] Зарегистрирован инструмент: ${action}`)
-		} else {
-			this.aiTools.remove(action)
-		}
-
 		console.log(`[WS Server] Зарегистрировано действие: ${action}`)
 	}
 
@@ -382,8 +350,6 @@ export class WsServerManager {
 	 * Удаление зарегистрированного обработчика.
 	 */
 	unregister(action: string): boolean {
-		this.aiTools.remove(action)
-
 		return this.handlers.delete(action)
 	}
 
@@ -399,16 +365,6 @@ export class WsServerManager {
 	 */
 	getActions(): string[] {
 		return Array.from(this.handlers.keys())
-	}
-
-	/**
-	 * Получение списка инструментов для ИИ.
-	 *
-	 * Внутренний метод.
-	 * Не публикует инструменты через HTTP или WebSocket.
-	 */
-	getAiTools() {
-		return this.aiTools.getAll()
 	}
 
 	/**

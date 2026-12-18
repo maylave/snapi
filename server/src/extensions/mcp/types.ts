@@ -23,10 +23,6 @@ export interface AiToolOptions {
 	inputSchema: Record<string, unknown>
 }
 
-export interface RegisterOptions {
-	ai?: AiToolOptions
-}
-
 export interface AiTool extends AiToolOptions {
 	action: string
 }

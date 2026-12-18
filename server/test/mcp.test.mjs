@@ -5,14 +5,20 @@ import { once } from 'node:events'
 import test from 'node:test'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { appServer, aiGateway, aiTokenManager } from '../src/api/AppServer.js'
-import { registerAiHandlers } from '../src/api/ai/aiHandlers.js'
-import { createMcpRoute } from '../src/api/ai/McpRoute.js'
+import { loadExtensions } from '../src/extensions/index.js'
+import { AiGateway } from '../src/extensions/mcp/AiGateway.js'
+import { AiTokenManager } from '../src/extensions/mcp/AiTokenManager.js'
+import { AiToolRegistry } from '../src/extensions/mcp/AiToolRegistry.js'
+import { registerAiHandlers } from '../src/extensions/mcp/aiHandlers.js'
+import { createMcpRoute } from '../src/extensions/mcp/McpRoute.js'
 
 test('MCP workspace and restricted chat access', async t => {
 	const chats = [{ id: 'hello', name: 'Common', parentId: null }]
 	const folders = []
-	registerAiHandlers({ getChats: async () => chats }, {
+	const registry = new AiToolRegistry()
+	const aiGateway = new AiGateway(registry, { enabled: true })
+	const aiTokenManager = new AiTokenManager()
+	registerAiHandlers(registry, aiGateway, { getChats: async () => chats }, {
 		folders: async () => folders,
 		async create(parentId, type, name) {
 			const node = { id: type, parentId, name }
@@ -22,8 +28,7 @@ test('MCP workspace and restricted chat access', async t => {
 		},
 		profiles: () => ({ activeId: 'one' }),
 		switchProfile: async data => data
-	})
-	appServer.setAiEnabled(true)
+	}, () => {})
 	const agentId = 'test'
 	aiGateway.registerAgent({
 		id: agentId, name: agentId, allowedChatIds: [], allChats: true,
@@ -64,4 +69,22 @@ test('MCP workspace and restricted chat access', async t => {
 	})
 	assert.deepEqual(await call('chat__list'), [chats[0]])
 	assert.equal((await client.listTools()).tools.length, 1)
+})
+
+test('optional MCP installation', async () => {
+	const routes = []
+	const context = {
+		profiles: () => ({ activeId: null }),
+		server: {
+			addRoute: route => routes.push(route),
+			notify() {},
+			getActivePort: () => 3000
+		}
+	}
+	await loadExtensions(context, {})
+	await loadExtensions(context, { SNAPI_AI_DEV: '1' })
+	await loadExtensions(context, { SNAPI_MCP_TOKEN: 'invalid' })
+	assert.equal(routes.length, 0)
+	await loadExtensions(context, { SNAPI_MCP_TOKEN: 'snapi_ai_' + randomBytes(32).toString('hex') })
+	assert.equal(routes.length, 1)
 })

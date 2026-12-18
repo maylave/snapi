@@ -1,3 +1,4 @@
+import { loadExtensions } from './extensions/index.js'
 import { spawn } from 'node:child_process'
 
 import fs from 'node:fs'
@@ -51,10 +52,6 @@ import { attachmentNegotiation } from './network/FileManager.js'
 import { handleTextPacket, handleBinaryPacket } from './network/handlers.js'
 
 import { appServer } from './api/AppServer.js'
-
-import { registerAiHandlers } from './api/ai/aiHandlers.js'
-
-import { SnapiAiDataProvider } from './api/ai/AiDataProvider.js'
 
 import { fileRoutes } from './api/fileRoutes.js'
 
@@ -146,20 +143,6 @@ export async function startApp() {
 	)
 
 	const chatController = new ChatController(myDeviceId, userController)
-
-	// AI: используем существующее хранилище активного профиля.
-
-	const aiProvider = new SnapiAiDataProvider(messageController, async () => {
-		if (!activeProfileId) return []
-
-		return await db
-
-			.select({ id: nodes.id, name: nodes.name, parentId: nodes.parentId })
-
-			.from(nodes)
-
-			.where(eq(nodes.type, 'chat'))
-	})
 
 	let peerPort: number | undefined
 
@@ -773,47 +756,20 @@ export async function startApp() {
 
 	appServer.addRoute(pluginRoutes)
 
-	// Выбираем порт: из env SNAPI_PORT, аргумента --port или сохраненного port.json (по умолч. 3000)
-
-	registerAiHandlers(aiProvider, {
-		async folders() {
+	await loadExtensions({
+		server: appServer,
+		messages: messageController,
+		chats: chatController,
+		profiles: profileState,
+		switchProfile,
+		async listNodes(type) {
 			if (!activeProfileId) return []
 			return db.select({ id: nodes.id, name: nodes.name, parentId: nodes.parentId })
-				.from(nodes).where(eq(nodes.type, 'folder'))
-		},
-		create: (parentId, type, name) => chatController.createNode(parentId, type, name),
-		profiles: profileState,
-		switchProfile
+				.from(nodes).where(eq(nodes.type, type))
+		}
 	})
 
-	const mcpToken = process.env.SNAPI_MCP_TOKEN
-	const development = process.env.SNAPI_AI_DEV === '1' && !!activeProfileId
-	appServer.setAiEnabled(!!mcpToken || development)
-
-	if (mcpToken || development) {
-		const agentId = 'local-ai'
-		appServer.aiGateway.registerAgent({
-			id: agentId,
-			name: 'Local AI Agent',
-			permissions: [
-				'plugins.system.ping',
-				...(activeProfileId ? ['chats.read', 'notes.read', 'notes.create'] as const : []),
-				...(mcpToken ? ['profiles.read', 'profiles.manage'] as const : []),
-				...(mcpToken && activeProfileId ? ['folders.read', 'chats.create'] as const : [])
-			],
-			allChats: !!mcpToken,
-			allowedChatIds: ['hello']
-		})
-
-		if (mcpToken) {
-			appServer.aiTokenManager.createToken({ agentId, name: 'Local MCP' }, mcpToken)
-		} else {
-			const { token } = appServer.aiTokenManager.createToken({
-				agentId, name: 'Local development', expiresInMs: 86400000
-			})
-			console.log('[AI] Development token (do not share):', token)
-		}
-	}
+	// Выбираем порт: из env SNAPI_PORT, аргумента --port или сохраненного port.json (по умолч. 3000)
 
 	let preferredPort = 3000
 

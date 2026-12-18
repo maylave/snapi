@@ -1,4 +1,4 @@
-import type { MessageController } from '../../controllers/MessageController.js'
+import type { ExtensionContext } from '../index.js'
 
 import type {
 	AiChat,
@@ -36,7 +36,7 @@ export class SnapiAiDataProvider implements AiDataProvider {
 	private readonly maxResults = 100
 
 	constructor(
-		private readonly messageController: MessageController,
+		private readonly messageController: ExtensionContext['messages'],
 		private readonly chatLoader: ChatLoader
 	) {}
 

@@ -9,7 +9,7 @@ import {
 	CallToolRequestSchema
 } from '@modelcontextprotocol/sdk/types.js'
 
-import type { HttpRoute } from '../wsServer.js'
+import type { HttpRoute } from '../../api/wsServer.js'
 import type { AiGateway } from './AiGateway.js'
 import type { AiTokenManager } from './AiTokenManager.js'
 
