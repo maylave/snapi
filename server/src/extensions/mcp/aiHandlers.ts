@@ -1,3 +1,5 @@
+import type { ExtensionContext } from '../index.js'
+import { registerMutations } from './mutations.js'
 import type { AiToolRegistry } from './AiToolRegistry.js'
 
 import type { AiToolOptions } from './types.js'
@@ -42,13 +44,16 @@ export interface AiDataProvider {
 	): Promise<AiNote[]>
 
 	createNote(data: CreateAiNote): Promise<AiNote>
+	editNote(chatId: string, noteId: string, content: string): Promise<void>
+	deleteNote(chatId: string, noteId: string): Promise<void>
 }
 
 // ==========================================
 // 3. РЕГИСТРАЦИЯ AI ИНСТРУМЕНТОВ
 // ==========================================
 
-interface Workspace {
+export interface Workspace {
+	chats: ExtensionContext['chats']
 	folders(): Promise<AiChat[]>
 	create(parentId: string | null, type: 'folder' | 'chat', name: string): Promise<unknown>
 	profiles(): unknown
@@ -80,6 +85,8 @@ export function registerAiHandlers(
 			throw error
 		}
 	}
+
+	registerMutations(register, provider, workspace)
 
 	const schema = (properties = {}, required: string[] = []) => ({
 		type: 'object', properties, required, additionalProperties: false

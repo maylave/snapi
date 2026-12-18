@@ -1,3 +1,4 @@
+import { ToolInputError } from './AiGateway.js'
 import type { ExtensionContext } from '../index.js'
 
 import type {
@@ -153,6 +154,31 @@ export class SnapiAiDataProvider implements AiDataProvider {
 				typeof chat.id === 'string' &&
 				typeof chat.name === 'string'
 		)
+	}
+
+	private async noteContent(chatId: string, noteId: string) {
+		const message = await this.messageController.getMessageInChat(chatId, noteId)
+		if (!message || message.id !== noteId || !this.toAiNote(message)) {
+			throw new ToolInputError('Заметка не найдена в указанном чате')
+		}
+		return this.parseContent(message.content) as { blocks: MessageBlock[] }
+	}
+
+	async editNote(chatId: string, noteId: string, text: string) {
+		const content = await this.noteContent(chatId, noteId)
+		let replaced = false
+		const blocks = content.blocks.flatMap(block => {
+			if (block?.type !== 'text' || typeof block.text !== 'string') return [block]
+			if (replaced) return []
+			replaced = true
+			return [{ ...block, text }]
+		})
+		await this.messageController.editMessage(noteId, { ...content, blocks })
+	}
+
+	async deleteNote(chatId: string, noteId: string) {
+		await this.noteContent(chatId, noteId)
+		await this.messageController.deleteMessage(noteId, chatId)
 	}
 
 	private async assertChatExists(chatId: string): Promise<void> {

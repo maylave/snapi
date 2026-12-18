@@ -2,6 +2,8 @@ export type AiPermission =
 	| 'profiles.read'
 	| 'profiles.manage'
 	| 'folders.read'
+	| 'folders.update'
+	| 'folders.delete'
 	| 'chats.read'
 	| 'chats.create'
 	| 'chats.update'

@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { setTimeout as wait } from 'node:timers/promises'
+import { fileURLToPath } from 'node:url'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
+
+test('MCP mutations in an isolated profile', { timeout: 30000 }, async t => {
+	const cwd = mkdtempSync(join(tmpdir(), 'snapi-mutations-'))
+	const token = 'snapi_ai_' + randomBytes(32).toString('hex')
+	mkdirSync(join(cwd, 'Snapi'))
+	writeFileSync(join(cwd, 'Snapi', 'profiles.json'), JSON.stringify({
+		activeId: 'test', profiles: [{ id: 'test', name: 'Test' }]
+	}))
+	const entry = fileURLToPath(new URL('../src/index.ts', import.meta.url))
+	const child = spawn(process.execPath, ['--import', import.meta.resolve('tsx'), entry], {
+		cwd, windowsHide: true, stdio: 'ignore',
+		env: { ...process.env, APPDATA: cwd, SNAPI_PORT: '0', NODE_ENV: 'development', SNAPI_MCP_TOKEN: token }
+	})
+	t.after(() => child.kill())
+	let port
+	for (let i = 0; i < 150 && !port; i++) {
+		await wait(100)
+		try {
+			const info = JSON.parse(readFileSync(join(cwd, '.port.json'), 'utf8'))
+			if (info.pid === child.pid) port = info.port
+		} catch (error) {
+			if (error.code !== 'ENOENT') throw error
+		}
+	}
+	assert.ok(port, 'Test server failed to start')
+	const client = new Client({ name: 'snapi-test', version: '1' })
+	t.after(() => client.close())
+	await client.connect(new StreamableHTTPClientTransport(new URL('http://127.0.0.1:' + port + '/mcp'), {
+		requestInit: { headers: { Authorization: 'Bearer ' + token } }
+	}))
+	const call = async (name, args = {}, reject = false) => {
+		const result = await client.callTool({ name, arguments: args })
+		assert.equal(!!result.isError, reject, name + ': ' + result.content[0].text)
+		if (!reject) return JSON.parse(result.content[0].text)
+	}
+	const a = await call('folder__create', { name: 'A' })
+	const b = await call('folder__create', { name: 'B' })
+	await call('folder__rename', { id: b.id, name: 'Nested' })
+	await call('folder__move', { id: b.id, parentId: a.id })
+	await call('folder__move', { id: a.id, parentId: b.id }, true)
+	await call('folder__move', { id: b.id, parentId: b.id }, true)
+	await call('folder__delete', { id: a.id }, true)
+	assert.ok((await call('folder__list')).some(f => f.name === 'Nested' && f.parentId === a.id))
+	const { id } = await call('chat__create', { name: 'Chat' })
+	await call('chat__rename', { id, name: 'Updated' })
+	await call('chat__move', { id, parentId: b.id })
+	await call('chat__move', { id, parentId: 'hello' }, true)
+	await call('folder__delete', { id, recursive: true }, true)
+	assert.ok((await call('chat__list')).some(c => c.name === 'Updated' && c.parentId === b.id))
+	const { noteId } = await call('notes__create', { chatId: id, content: 'Before' })
+	await call('notes__edit', { chatId: 'hello', noteId, content: 'Wrong' }, true)
+	await call('notes__delete', { chatId: 'hello', noteId }, true)
+	await call('notes__edit', { chatId: id, noteId, content: ' ' }, true)
+	await call('notes__edit', { chatId: id, noteId, content: 'After' })
+	assert.equal((await call('notes__list', { chatId: id }))[0].content, 'After')
+	await call('notes__delete', { chatId: id, noteId })
+	assert.deepEqual(await call('notes__list', { chatId: id }), [])
+	await call('chat__move', { id, parentId: null })
+	assert.equal((await call('chat__list')).find(c => c.id === id).parentId, null)
+	await call('chat__delete', { id })
+	assert.ok(!(await call('chat__list')).some(c => c.id === id))
+	await call('folder__delete', { id: a.id, recursive: true })
+	assert.deepEqual(await call('folder__list'), [])
+})
+
+test('editing a note preserves attachments and creation time', async () => {
+	const { SnapiAiDataProvider } = await import('../src/extensions/mcp/AiDataProvider.js')
+	const image = { type: 'image', fileId: 'original' }
+	const content = { createdAt: 123, blocks: [{ type: 'text', text: 'Old' }, image, { type: 'text', text: 'More' }] }
+	let saved
+	const provider = new SnapiAiDataProvider({
+		getMessageInChat: async (chatId, id) => ({ id, chatId, content: JSON.stringify(content) }),
+		editMessage: async (id, value) => { saved = value }
+	}, async () => [])
+	await provider.editNote('chat', 'note', 'Updated')
+	assert.deepEqual(saved, { createdAt: 123, blocks: [{ type: 'text', text: 'Updated' }, image] })
+})

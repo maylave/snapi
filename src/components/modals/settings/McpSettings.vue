@@ -85,7 +85,7 @@ async function copy(key: string, value: string) {
               {{ state.enabled ? "Сервер включён" : "Сервер выключен" }}
             </div>
             <p class="mt-1 text-xs text-on-surface-variant">
-              Клиенты на этом устройстве смогут читать и добавлять заметки во всех профилях, создавать чаты и переключать профили.
+              Клиенты на этом устройстве смогут переключать профили, читать, создавать, изменять и удалять папки, чаты и заметки во всех профилях.
             </p>
           </div>
           <UiToggle role="switch" aria-label="Включить MCP" :aria-checked="state.enabled"

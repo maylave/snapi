@@ -10,6 +10,8 @@ import type { AiAgent, AiTool, AiRequest, AiResponse } from './types.js'
 // ТИПЫ И ИНТЕРФЕЙСЫ
 // ==========================================
 
+export class ToolInputError extends Error {}
+
 export interface AiExecutionContext {
 	agent: AiAgent
 	requestId: string
@@ -387,6 +389,7 @@ export class AiGateway {
 			try {
 				result = await registered.handler(data, context)
 			} catch (error: unknown) {
+				if (error instanceof ToolInputError) throw error
 				console.error('[AI Gateway] Handler error:', error)
 
 				throw new Error('Не удалось выполнить инструмент')

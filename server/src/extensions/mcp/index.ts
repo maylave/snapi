@@ -21,7 +21,11 @@ export function createMcp(context: ExtensionContext, hash?: string) {
 
 	if (profiles().activeId) {
 		permissions.push('chats.read', 'notes.read', 'notes.create')
-		if (hash) permissions.push('folders.read', 'chats.create')
+		if (hash) permissions.push(
+			'folders.read', 'folders.update', 'folders.delete',
+			'chats.create', 'chats.update', 'chats.delete',
+			'notes.update', 'notes.delete'
+		)
 	}
 	if (hash) permissions.push('profiles.read', 'profiles.manage')
 
@@ -42,6 +46,7 @@ export function createMcp(context: ExtensionContext, hash?: string) {
 
 	const provider = new SnapiAiDataProvider(messages, () => listNodes('chat'))
 	registerAiHandlers(registry, gateway, provider, {
+		chats,
 		folders: () => listNodes('folder'),
 		create: (parentId, type, name) => chats.createNode(parentId, type, name),
 		profiles,

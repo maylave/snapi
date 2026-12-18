@@ -7,8 +7,8 @@ import type { profileState } from '../db/profileSession.js'
 export interface ExtensionContext {
 	dataRoot: string
 	server: Pick<WsServerManager, 'register' | 'refreshPortConfig' | 'addRoute' | 'notify' | 'getActivePort'>
-	messages: Pick<MessageController, 'loadMessagesChunk' | 'sendMessage'>
-	chats: Pick<ChatController, 'createNode'>
+	messages: Pick<MessageController, 'loadMessagesChunk' | 'sendMessage' | 'getMessageInChat' | 'editMessage' | 'deleteMessage'>
+	chats: Pick<ChatController, 'createNode' | 'updateNode' | 'moveNode' | 'deleteNode'>
 	profiles: typeof profileState
 	switchProfile(data: { id?: string; name?: string }): Promise<unknown>
 	listNodes(type: 'chat' | 'folder'): Promise<Array<{

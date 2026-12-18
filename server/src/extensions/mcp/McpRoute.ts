@@ -219,6 +219,9 @@ export function createMcpRoute(
 						name: toToolName(tool.action),
 
 						description: tool.description,
+						...(tool.action.endsWith(':delete') && {
+							annotations: { destructiveHint: true, readOnlyHint: false }
+						}),
 
 						inputSchema: tool.inputSchema as {
 							type: 'object'
