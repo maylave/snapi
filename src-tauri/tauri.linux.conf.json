@@ -1,19 +1,13 @@
 {
-  "app": {
-    "windows": [
-      {
-        "label": "main",
-        "dragDropEnabled": false,
-        "title": "Snapi",
-        "width": 1080,
-        "height": 720,
-        "visible": true
-      }
-    ]
-  },
   "bundle": {
-    "targets": ["deb"],
-    "externalBin": ["binaries/snapi-node"],
-    "resources": { "binaries/snapi-linux-server.cjs": "backend/index.cjs" }
+    "targets": [
+      "deb"
+    ],
+    "externalBin": [
+      "binaries/snapi-node"
+    ],
+    "resources": {
+      "binaries/snapi-linux-server.cjs": "backend/index.cjs"
+    }
   }
 }
