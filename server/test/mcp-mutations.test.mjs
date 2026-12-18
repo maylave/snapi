@@ -69,6 +69,23 @@ test('MCP mutations in an isolated profile', { timeout: 30000 }, async t => {
 	const code = '    print("ok")\n'
 	await call('notes__create', { chatId: id, format: 'code', language: 'python', fileName: 'demo.py', content: code })
 	await call('notes__create', { chatId: id, format: 'markdown', content: '# Snapi' })
+	const python = '    def add(a, b):\n        return a + b'
+	const markdown = '# Привет\nЭто мой первый Markdown файл в Snapi.'
+	const mixed = 'Пример:\n```python\nprint(42)\n```'
+	for (const content of [python, markdown, mixed, 'Привет, как дела?', '```js\nconsole.log(42)\n```']) {
+		await call('notes__create', { chatId: id, content })
+	}
+	const plain = await call('notes__create', { chatId: id, content: "print('Hello, world!')", format: 'text' })
+	const auto = await call('notes__list', { chatId: id })
+	assert.equal(auto.find(n => n.id === plain.noteId).language, 'python')
+	assert.equal(auto.find(n => n.content === python).language, 'python')
+	assert.equal(auto.find(n => n.content === markdown).format, 'markdown')
+	assert.equal(auto.find(n => n.content === mixed).format, 'markdown')
+	assert.equal(auto.find(n => n.content === 'Привет, как дела?').format, undefined)
+	assert.equal(auto.find(n => n.content === 'console.log(42)').language, 'javascript')
+	const original = auto.find(n => n.content === 'Привет, как дела?')
+	await call('notes__edit', { chatId: id, noteId: original.id, content: '## Обновление' })
+	assert.equal((await call('notes__list', { chatId: id })).find(n => n.id === original.id).format, 'markdown')
 	const send = (args, reject = false) => call('files__send', { chatId: id, ...args }, reject)
 	await send({ name: '../bad.txt', text: 'blocked' }, true)
 	await send({ name: 'bad.jpg', base64: '???' }, true)

@@ -1,3 +1,4 @@
+import { noteBlock } from './noteBlock.js'
 import { ToolInputError } from './AiGateway.js'
 import type { ExtensionContext } from '../index.js'
 
@@ -17,6 +18,7 @@ type ChatLoader = () => Promise<AiChat[]>
 interface MessageBlock {
 	type: string
 	text?: string
+	markdown?: boolean
 }
 
 interface StoredMessage {
@@ -182,6 +184,7 @@ export class SnapiAiDataProvider implements AiDataProvider {
 			if (block?.type !== 'text' || typeof block.text !== 'string') return [block]
 			if (replaced) return []
 			replaced = true
+			if (content.blocks.length === 1 && !block.markdown) return [noteBlock({ content: text })]
 			return [{ ...block, text: text.trim() }]
 		})
 		if (!replaced) {
@@ -368,7 +371,8 @@ export class SnapiAiDataProvider implements AiDataProvider {
 
 		await this.assertChatExists(data.chatId)
 
-		const text = data.format === 'code' ? data.content : data.content.trim()
+		const block = noteBlock(data)
+		const text = block.type === 'code' ? block.code : block.text
 
 		if (!text.trim()) {
 			throw new Error('Заметка не может быть пустой')
@@ -380,9 +384,6 @@ export class SnapiAiDataProvider implements AiDataProvider {
 
 		const createdAt = Date.now()
 
-		const block = data.format === 'code'
-			? { type: 'code', code: text, language: data.language || 'plaintext', fileName: data.fileName || '' }
-			: { type: 'text', text, markdown: data.format === 'markdown' }
 		const content = { createdAt, blocks: [block] }
 
 		// Используем существующий контроллер.

@@ -372,7 +372,7 @@ export function registerAiHandlers(
 		{
 			enabled: true,
 
-			description: 'Создать заметку: текст, Markdown или блок кода. Для кода можно указать language и fileName.',
+			description: 'Создать заметку. Для кода укажите format=code и language, для Markdown — format=markdown. В обычном тексте Snapi распознаёт формат автоматически.',
 
 			permission: 'notes.create',
 
@@ -407,7 +407,7 @@ export function registerAiHandlers(
 		async (data, context) => {
 			context.assertChatAccess(data.chatId)
 
-			const content = data.format === 'code' ? data.content : data.content.trim()
+			const content = data.content
 
 			if (!content.trim()) {
 				throw new Error('Заметка не может быть пустой')
