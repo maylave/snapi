@@ -5,7 +5,7 @@ import { useAppStore } from "@/stores/appLayout";
 import { useNodeStore } from "@/stores/node";
 import { useModalStore } from "@/stores/appModal";
 import { useAppLockStore } from "@/stores/appLock";
-import { DEFAULT_HOTKEYS, type HotkeyAction } from "@/config/hotkeys";
+import { CREATE_NAVIGATION_NODE, DEFAULT_HOTKEYS, type HotkeyAction } from "@/config/hotkeys";
 import { globalHotkeyRegistry } from "@/services/plugins/HotkeyRegistry";
 import type { HotkeyValue } from "@/types/settings";
 
@@ -26,6 +26,11 @@ export function useGlobalHotkeys() {
   const app = useAppStore();
 
   const messages = useMessagesStore();
+  function createNode(type: "chat" | "folder") {
+    if (modal.activeId || !document.querySelector("[data-chat-navigation]")) return;
+    app.setLeftSidebar(true);
+    window.dispatchEvent(new CustomEvent(CREATE_NAVIGATION_NODE, { detail: type }));
+  }
   const callbacks: Partial<Record<HotkeyAction, () => void>> = {
     toggle_settings: () => modal.toggle("settings"),
     close_modal: () => { modal.close(); messages.isEditorOpen = false; },
@@ -33,6 +38,8 @@ export function useGlobalHotkeys() {
     toggle_search_quick: () => modal.toggle("global-search"),
     network_search: () => modal.open("global-search", { network: true }),
     chat_attachments: () => app.toggleRightSidebar(),
+    create_chat: () => createNode("chat"),
+    create_folder: () => createNode("folder"),
     new_message: () => document.querySelector<HTMLElement>("[data-chat-composer]")?.focus(),
     open_device_qr: () => modal.open("settings", { tab: "device", pairing: "show" }),
     scan_device_qr: () => modal.open("settings", { tab: "device", pairing: "scan" }),

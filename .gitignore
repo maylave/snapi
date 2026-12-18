@@ -42,4 +42,5 @@ server/data
 *.sln
 *.sw?
 
-/artifacts/android/
+/artifacts/
+/releases/notes/drafts/

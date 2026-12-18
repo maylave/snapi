@@ -14,7 +14,10 @@ import { PRESET_AVATARS, PRESET_PREFIX } from "@/utils/avatars";
 const modal = useModalStore();
 const nodeStore = useNodeStore();
 
-const node = modal.payload as AppNode | null;
+const node = modal.payload as (AppNode & { markColorOnly?: boolean }) | null;
+const markColorOnly = node?.markColorOnly === true;
+const markColor = ref(node?.metaDate.markColor || "#4ea8ff");
+const marked = ref(!!node?.metaDate.markColor);
 const isFolder = node?.type === "folder";
 const chatMeta = node?.metaDate.chat;
 const folderMeta = node?.metaDate.folder;
@@ -34,7 +37,7 @@ const error = ref("");
 const busy = ref(false);
 const fileInput = ref<HTMLInputElement | null>(null);
 
-const canSave = computed(() => !busy.value && label.value.trim().length > 0);
+const canSave = computed(() => !busy.value && (markColorOnly || label.value.trim().length > 0));
 
 // Что показывать в превью, зависит от выбранной вкладки
 const previewIcon = computed(() => (mode.value === "icon" ? icon.value : ""));
@@ -87,7 +90,9 @@ const save = async () => {
   error.value = "";
 
   const metaDate = JSON.parse(JSON.stringify(node.metaDate));
-  if (isFolder) {
+  if (markColorOnly) {
+    metaDate.markColor = marked.value ? markColor.value : "";
+  } else if (isFolder) {
     metaDate.folder = { ...metaDate.folder, color: color.value, icon: icon.value || "folder" };
   } else {
     const appearance = mode.value === "icon"
@@ -97,7 +102,7 @@ const save = async () => {
   }
 
   try {
-    await nodeStore.updateNode(node.id, { label: label.value.trim(), metaDate });
+    await nodeStore.updateNode(node.id, { ...(markColorOnly ? {} : { label: label.value.trim() }), metaDate });
     modal.close();
   } catch (e) {
     console.error("[EditNode] save failed:", e);
@@ -115,7 +120,7 @@ const save = async () => {
   >
     <div class="mb-4 flex items-center justify-between">
       <h3 class="text-sm font-medium">
-        {{ isFolder ? "Редактирование папки" : "Редактирование чата" }}
+        {{ markColorOnly ? "Цвет метки" : isFolder ? "Редактирование папки" : "Редактирование чата" }}
       </h3>
       <button
         type="button"
@@ -127,6 +132,15 @@ const save = async () => {
       </button>
     </div>
 
+    <div v-if="markColorOnly" class="mb-4 space-y-3">
+      <p class="truncate text-sm">{{ label }}</p>
+      <div class="flex items-center justify-between gap-3">
+        <UiColorPopover :model-value="markColor" @update:model-value="value => { markColor = value; marked = true }" />
+        <button type="button" class="rounded-lg px-3 py-1.5 text-xs hover:bg-white/10"
+          :aria-pressed="!marked" @click="marked = false">Без метки</button>
+      </div>
+    </div>
+    <template v-else>
     <!-- Превью + название -->
     <div class="mb-4 flex items-center gap-3">
       <UiNodeAvatar
@@ -225,6 +239,8 @@ const save = async () => {
         </div>
       </template>
     </div>
+
+    </template>
 
     <p v-if="error" class="mb-3 text-xs text-red-400">{{ error }}</p>
 

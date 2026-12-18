@@ -1,5 +1,7 @@
 <!-- src/components/ChatHome/sidebar/ChatRow.vue -->
 <script setup lang="ts">
+import { useNodeStore } from "@/stores/node";
+const nodeStore = useNodeStore();
 import { computed } from "vue";
 import type { AppNode, ChatMeta } from "@/types/chat";
 import UiNodeAvatar from "@/components/ui/UiNodeAvatar.vue";
@@ -17,6 +19,8 @@ const chatMeta = computed(
   <div
     class="flex items-center p-1 rounded-[var(--sidebar-item-radius,0.5rem)] cursor-pointer transition-colors hover:bg-[var(--menu-hover)]"
   >
+    <span v-if="node.metaDate.markColor" class="me-1.5 h-5 w-0.5 shrink-0 rounded-full"
+      :style="{ backgroundColor: node.metaDate.markColor }" aria-label="Цветная метка" />
     <!-- Аватарка: иконка + цвет, картинка или буква -->
     <UiNodeAvatar
       class="mr-3"
@@ -43,10 +47,10 @@ const chatMeta = computed(
 
         <!-- Непрочитанные -->
         <span
-          v-if="chatMeta.unreadCount && chatMeta.unreadCount > 0"
-          class="shrink-0 bg-[var(--color-accent)] text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[1.25rem] text-center"
+          v-if="nodeStore.unreadCount(node.id) > 0"
+          class="shrink-0 bg-[var(--color-accent)] text-(--color-on-primary) text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[1.25rem] text-center"
         >
-          {{ chatMeta.unreadCount }}
+          {{ nodeStore.unreadCount(node.id) > 999 ? "999+" : nodeStore.unreadCount(node.id) }}
         </span>
       </div>
     </div>

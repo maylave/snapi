@@ -31,6 +31,7 @@ export interface ChatMeta {
 }
 
 export interface NodeMetadata {
+	markColor?: string
 	chat?: ChatMeta
 	folder?: FolderMeta
 	[key: string]: any

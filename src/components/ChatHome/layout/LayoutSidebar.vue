@@ -6,12 +6,22 @@ import PluginShortcuts from "../sidebar/PluginShortcuts.vue";
 import Search from "../sidebar/Search.vue";
 import ChatList from "../chat-list/ChatList.vue";
 import { useAppStore } from "@/stores/appLayout"; 
+import { useSettingsStore } from "@/stores/settings";
+import { desktopNavigation } from "@/config/Settings/appearance/Sidebar";
 import { useModalStore } from "@/stores/appModal";
 
 
 const appStore = useAppStore();
+const settings = useSettingsStore();
 const modalStore = useModalStore();
 const searchQuery = ref("");
+const searchFocused = ref(false);
+const chatList = ref<InstanceType<typeof ChatList>>();
+function finishSearch() {
+  searchQuery.value = "";
+  searchFocused.value = false;
+  if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+}
 </script>
 
 <template>
@@ -27,16 +37,18 @@ const searchQuery = ref("");
         
         <!-- Обертка поиска: flex-1 дает занять свободное место, min-w-0 не дает вытолкнуть кнопку -->
         <div class="flex-1 min-w-0">
-          <Search v-model="searchQuery" class="w-full" />
+          <Search v-model="searchQuery" class="w-full"
+            @focus-change="searchFocused = $event" @submit="chatList?.openFirstResult()" />
         </div>
 
-        <RouterLink to="/plugin" title="Плагины" aria-label="Плагины" class="shrink-0 rounded-full p-2 text-on-surface"><Puzzle class="w-4 h-4"/></RouterLink>
+        <RouterLink :class="{ 'md:hidden': settings.get(desktopNavigation) }" to="/plugin" title="Плагины" aria-label="Плагины" class="shrink-0 rounded-full p-2 text-on-surface"><Puzzle class="w-4 h-4"/></RouterLink>
        
         
         <!-- Кнопка открытия настроек -->
         <button 
           @click="modalStore.open('settings')"
-          class="shrink-0 p-2 flex items-center justify-center rounded-full text-[var(--color-on-surface-variant)] hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
+          v-if="!settings.get(desktopNavigation)"
+          class="hidden md:flex shrink-0 p-2 items-center justify-center rounded-full text-[var(--color-on-surface-variant)] hover:bg-white/10 hover:text-white transition-colors cursor-pointer"
           title="Настройки"
         >
           <SettingsIcon class="w-4 h-4" />
@@ -58,7 +70,8 @@ const searchQuery = ref("");
       <!-- Список чатов: flex-колонка, чтобы ChatList занял всю высоту -->
       <div class="flex-1 min-h-0 flex flex-col overflow-hidden">
         <PluginShortcuts :query="searchQuery"/>
-        <ChatList :query="searchQuery" />
+        <ChatList ref="chatList" :query="searchQuery" :search-focused="searchFocused"
+          @search-selected="finishSearch" />
       </div>
       
     </div>

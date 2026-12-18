@@ -26,6 +26,7 @@ export default defineConfig(() => ({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: { outDir: process.env.SNAPI_FRONTEND_DIST || "dist" },
   clearScreen: false,
   server: {
     port: 1420,

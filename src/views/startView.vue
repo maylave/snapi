@@ -26,7 +26,16 @@ async function restartServer() {
   try {
     const selfRestart = api.status.value === "open" && ready.value;
     if (api.status.value === "open") {
-      await api.request(selfRestart ? "app:restart-backend" : "app:stop-backend");
+      try {
+        await api.request(selfRestart ? "app:restart-backend" : "app:stop-backend");
+      } catch (reason) {
+        if (api.status.value === "open") {
+          if (!unsupportedAction(reason, selfRestart ? "app:restart-backend" : "app:stop-backend")) throw reason;
+          await recoverIncompatibleServer();
+          await loadProfiles(25_000);
+          return;
+        }
+      }
       const deadline = Date.now() + 8_000;
       while (api.status.value === "open" && Date.now() < deadline) {
         await new Promise(resolve => setTimeout(resolve, 100));
@@ -45,11 +54,29 @@ async function restartServer() {
   }
 }
 
+function unsupportedAction(reason: unknown, action: string) {
+  return reason instanceof Error && reason.message.includes(action) &&
+    /неизвестное действие|unknown action/i.test(reason.message);
+}
+
+async function recoverIncompatibleServer() {
+  await invoke("start_local_backend", { incompatiblePort: api.currentPort.value });
+  await api.initPortAndConnect(true);
+}
+
 async function loadProfiles(timeout?: number) {
   error.value = "";
   busy.value = true;
   try {
-    const state = await readProfiles(timeout);
+    if (canRestart && !restarting.value && api.status.value !== "open" && !ready.value) {
+      await invoke("start_local_backend");
+      await api.initPortAndConnect();
+    }
+    const state = await readProfiles(timeout).catch(async reason => {
+      if (!canRestart || !unsupportedAction(reason, "profile:list")) throw reason;
+      await recoverIncompatibleServer();
+      return readProfiles(25_000);
+    });
     profiles.value = state.profiles;
     const savedId = localStorage.getItem(profileKey);
     const active = profiles.value.find(profile => profile.id === state.activeId);
@@ -67,7 +94,7 @@ async function loadProfiles(timeout?: number) {
     ready.value = true;
   } catch (reason) {
     ready.value = false;
-    const message = reason instanceof Error ? reason.message : "";
+    const message = reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "";
     error.value = message.includes("profile:list")
       ? "Запущенный сервер не поддерживает профили. Перезапустите локальный сервер или обновите Snapi."
       : message || "Не удалось загрузить профили.";

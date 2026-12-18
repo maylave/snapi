@@ -7,6 +7,7 @@ export interface MenuActionItem {
   label?: string;
   icon?: string | Component; // Поддержка и компонентов lucide-vue-next
   shortcut?: string;
+  quickLabel?: string;
   action?: () => void;
   danger?: boolean;
   colorClass?: string;

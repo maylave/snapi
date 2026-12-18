@@ -1,6 +1,6 @@
 import { profileStorageKey } from "./profileSession";
 
-export function readHistoryCache<T>(kind: "nodes" | "messages"): T[] {
+export function readHistoryCache<T>(kind: "nodes" | "messages" | "unread"): T[] {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(profileStorageKey("snapi.history." + kind)) ?? "[]");
     return Array.isArray(value) ? value : [];
@@ -9,7 +9,7 @@ export function readHistoryCache<T>(kind: "nodes" | "messages"): T[] {
   }
 }
 
-export function writeHistoryCache<T>(kind: "nodes" | "messages", value: T[]) {
+export function writeHistoryCache<T>(kind: "nodes" | "messages" | "unread", value: T[]) {
   try {
     const key = profileStorageKey("snapi.history." + kind);
     const serialized = JSON.stringify(value);

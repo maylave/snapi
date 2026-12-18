@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snapi USB</title>
+<style>
+:root{color-scheme:dark;--bg:#101820;--panel:#192832;--edge:#30434d;--ink:#eef5f7;--muted:#a9bcc4;--accent:#8debd0}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:clamp(16px,5vw,44px)}header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px;flex-wrap:wrap}
+h1,h2,p{margin:0}h1{font-size:clamp(25px,6vw,36px)}h2{font-size:18px}button,input,textarea{font:inherit}
+button,a{color:inherit}button{cursor:pointer;background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:8px 12px}
+button:hover,a:hover{color:var(--accent)}button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+nav{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}.card{background:var(--panel);border:1px solid var(--edge);border-radius:16px;padding:16px;margin-bottom:12px}
+label{display:grid;gap:4px;margin:10px 0;color:var(--muted)}input,textarea{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--edge);border-radius:8px;padding:8px}textarea{resize:vertical;min-height:84px}
+ul{list-style:none;padding:0;margin:0}li{overflow-wrap:anywhere;display:flex;justify-content:space-between;align-items:center;gap:12px}.muted{color:var(--muted);font-size:.84rem}
+#status{margin:0 0 12px;color:var(--muted)}dialog{width:min(600px,90vw);border:1px solid var(--edge);border-radius:14px;background:var(--panel);color:var(--ink)}dialog::backdrop{background:#0009}pre{white-space:pre-wrap;overflow-wrap:anywhere}
+</style></head>
+<body><main>
+<header><h1>Snapi USB</h1><button id="refresh" type="button">Обновить</button></header>
+<nav aria-label="Разделы"><button type="button" data-kind="note" aria-pressed="true">Сообщения</button><button type="button" data-kind="file" aria-pressed="false">Файлы</button></nav>
+<p id="status" role="status"></p>
+<form class="card" id="note">
+<h2>Новое сообщение</h2>
+<label>Название<input name="title" maxlength="160" placeholder="Заметка"></label>
+<label>Сообщение<textarea name="text" required></textarea></label>
+<button>Сохранить на ESP32</button>
+</form>
+<form class="card" id="file" hidden>
+<h2>Сохранить файл</h2>
+<label>Файл до 256 КиБ<input name="attachment" type="file" required></label>
+<button>Сохранить на ESP32</button>
+</form>
+<ul id="items"></ul>
+<dialog id="preview"><form method="dialog"><button>Закрыть</button></form><h2 id="preview-name"></h2><pre id="preview-text"></pre></dialog>
+</main><script>
+const status=document.querySelector('#status'), list=document.querySelector('#items');
+const note=document.querySelector('#note'), file=document.querySelector('#file');
+const preview=document.querySelector('#preview');
+let kind='note', items=[], busy=false;
+function render(){
+  list.replaceChildren();
+  for(const item of items.filter(item=>item.kind===kind)){
+    const row=document.createElement('li');row.className='card';
+    const details=document.createElement('div'), label=document.createElement('strong');
+    label.textContent=item.name;details.append(label);
+    const meta=document.createElement('p');meta.className='muted';
+    meta.textContent=new Date(item.at).toLocaleString('ru')+' · '+item.size+' Б';
+    details.append(meta);row.append(details);
+    const open=document.createElement(kind==='note'?'button':'a');
+    open.textContent=kind==='note'?'Открыть':'Скачать';
+    if(kind==='file') open.href='/api/item/'+item.id;
+    else open.onclick=async()=>{
+      try{
+        const response=await fetch('/api/item/'+item.id);
+        if(!response.ok) throw Error((await response.json()).error);
+        document.querySelector('#preview-name').textContent=item.name;
+        document.querySelector('#preview-text').textContent=await response.text();
+        preview.showModal();
+      }catch(error){status.textContent=error.message}
+    };
+    row.append(open);list.append(row);
+  }
+  if(!list.children.length && !status.textContent) status.textContent='В этом разделе пока пусто.';
+}
+async function refresh(){
+  try{
+    const response=await fetch('/api/items');
+    const data=await response.json();
+    if(!response.ok) throw Error(data.error);
+    items=data;status.textContent='';render();
+  }catch(error){status.textContent=error.message}
+}
+async function save(name,type,data,form){
+  if(busy)return;
+  busy=true;
+  const button=form.querySelector('button');button.disabled=true;
+  try{
+    if((data.size??data.byteLength)>262144) throw Error('Максимальный размер файла — 256 КиБ.');
+    const response=await fetch('/api/items',{method:'POST',headers:{'X-Snapi-USB':'1','X-Name':encodeURIComponent(name),'X-Kind':type},body:data});
+    if(!response.ok) throw Error((await response.json()).error);
+    form.reset();await refresh();
+  }catch(error){status.textContent=error.message}
+  finally{busy=false;button.disabled=false}
+}
+for(const button of document.querySelectorAll('[data-kind]')) button.onclick=()=>{
+  kind=button.dataset.kind;
+  for(const tab of document.querySelectorAll('[data-kind]'))tab.setAttribute('aria-pressed',String(tab===button));
+  note.hidden=kind!=='note';file.hidden=kind!=='file';refresh();
+};
+document.querySelector('#refresh').onclick=refresh;
+note.onsubmit=event=>{
+  event.preventDefault();
+  const data=new FormData(note);
+  save(data.get('title').trim()||'Заметка','note',new TextEncoder().encode(data.get('text')),note);
+};
+file.onsubmit=event=>{
+  event.preventDefault();
+  const attachment=new FormData(file).get('attachment');
+  save(attachment.name,'file',attachment,file);
+};
+refresh();
+</script></body></html>

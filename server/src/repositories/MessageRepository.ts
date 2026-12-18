@@ -1,3 +1,4 @@
+import { assertStorageCapacity } from "../services/profileStorage.js";
 import { db } from "../db/db.js";
 import { messages } from "../db/sqema.js";
 import { and, eq, max, sql } from "drizzle-orm";
@@ -72,12 +73,11 @@ export function chatsReferencingFile(fileId: string): string[] {
 
 export class MessageDbService {
   async createMessage(data: { chatId: string; senderId: string; content: {} }) {
-    const result = await db
-      .select({ maxMid: max(messages.mid) })
-      .from(messages)
-      .where(eq(messages.deviceId, data.senderId));
-
-    const nextMid = (result[0]?.maxMid ?? 0) + 1;
+    const latest = db.select({ maxMid: max(messages.mid) })
+      .from(messages).where(eq(messages.deviceId, data.senderId)).get();
+    const floor = db.get<{ mid: number }>(sql`SELECT mid FROM message_id_floor WHERE device_id = ${data.senderId}`);
+    const nextMid = Math.max(latest?.maxMid ?? 0, floor?.mid ?? 0) + 1;
+    assertStorageCapacity(Buffer.byteLength(JSON.stringify(data.content)));
     const [newMessage] = await db
       .insert(messages)
       .values({
@@ -117,6 +117,8 @@ export class MessageDbService {
       ...newContent,
     };
 
+    assertStorageCapacity(Buffer.byteLength(JSON.stringify(updatedContent)) -
+      Buffer.byteLength(JSON.stringify(currentMsgRow.content)));
     const [updatedMessage] = await db
       .update(messages)
       .set({ content: updatedContent })
@@ -182,6 +184,9 @@ export class MessageDbService {
   async saveRawMessage(messageObj: any) {
     const { deviceId, midNum } = parseMessageId(messageObj.id);
 
+    if (db.select({ mid: messages.mid }).from(messages)
+      .where(and(eq(messages.mid, midNum), eq(messages.deviceId, deviceId))).get()) return false;
+    assertStorageCapacity(Buffer.byteLength(JSON.stringify(messageObj.content)));
     const inserted = await db.insert(messages).values({
       mid: midNum,
       deviceId: deviceId,

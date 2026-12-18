@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Snapi USB</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui;background:#0d1523;color:#e5edf8}main{max-width:38rem;margin:5vh auto;padding:1rem}
+form,li{background:#172536;border:1px solid #2b3d51;border-radius:12px;padding:1rem}
+textarea{box-sizing:border-box;width:100%;margin-bottom:1rem}button{padding:.5rem .8rem}li{margin:.5rem 0}a{color:#8edfcf}
+</style>
+<main><h1>Snapi USB</h1><form>
+<label for="note">Сообщение</label><textarea id="note" rows="3"></textarea>
+<label for="file">Файл</label><input id="file" type="file">
+<button>Отправить</button></form><p id="status" role="status"></p><ul id="items"></ul><ul id="downloads"></ul></main>
+<script>
+const status = document.querySelector('#status');
+const list = document.querySelector('#items');
+let previous;
+async function refresh() {
+  const response = await fetch('/items', { cache: 'no-store' });
+  if (!response.ok) throw new Error('Хранилище недоступно');
+  const json = await response.text();
+  if (json === previous) return;
+  const rows = JSON.parse(json).map(item => {
+    const row = document.createElement('li');
+    const link = document.createElement('a');
+    link.href = '/items/' + item.id;
+    link.textContent = decodeURIComponent(item.name);
+    row.append(link);
+    if (item.note) fetch(link.href).then(r => r.ok ? r.text() : '').then(text => {
+      const body = document.createElement('p');
+      body.textContent = text;
+      row.append(body);
+    }).catch(() => {});
+    return row;
+  });
+  list.replaceChildren(...rows);
+  previous = json;
+}
+async function send(name, kind, body) {
+  const response = await fetch('/items', { method: 'POST', body, headers: {
+    'X-Name': encodeURIComponent(name), 'X-Kind': kind, 'X-Snapi-USB': '1',
+  } });
+  if (!response.ok) throw new Error('Ошибка передачи. Проверьте размер и свободное место.');
+}
+const form = document.querySelector('form');
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  const note = form.querySelector('#note');
+  const file = form.querySelector('#file');
+  const button = form.querySelector('button');
+  if (!note.value.trim() && !file.files.length) return;
+  button.disabled = true;
+  try {
+    if (note.value.trim()) { await send('Сообщение', 'note', note.value); note.value = ''; }
+    if (file.files.length) { const selected = file.files[0]; if (selected.size > 262144) await sendLarge(selected); else await send(selected.name, 'file', selected); file.value = ''; }
+    status.textContent = 'Сохранено';
+    await refresh();
+  } catch (error) { status.textContent = error.message; }
+  finally { button.disabled = false; }
+});
+const onUsb = location.hostname === '192.168.77.1';
+const dbReady = new Promise((resolve,reject) => {
+  const request = indexedDB.open('snapi-usb-downloads',1);
+  request.onupgradeneeded = () => {
+    request.result.createObjectStore('chunks');
+    request.result.createObjectStore('files',{keyPath:'id'});
+  };
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+async function records(store, range) {
+  const db = await dbReady;
+  return new Promise((resolve,reject) => {
+    const req = db.transaction(store).objectStore(store).getAll(range);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function renderDownloads() {
+  const rows = (await records('files')).map(file => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.textContent = decodeURIComponent(file.name);
+    button.onclick = async () => {
+      const chunks = await records('chunks', IDBKeyRange.bound([file.id,0],[file.id,file.total]));
+      const url = URL.createObjectURL(new Blob(chunks));
+      const link = document.createElement('a');
+      link.href=url; link.download=button.textContent; link.click();
+      setTimeout(()=>URL.revokeObjectURL(url),60000);
+    };
+    li.append(button);
+    return li;
+  });
+  document.querySelector('#downloads').replaceChildren(...rows);
+}
+async function receiveChunk() {
+  const t = await (await fetch('/transfer',{cache:'no-store'})).json();
+  if (!t.ready) return;
+  const headers = {'X-Transfer':t.id,'X-Offset':String(t.offset)};
+  const reply = await fetch('/chunk',{headers,cache:'no-store'});
+  if (!reply.ok) return;
+  const bytes = await reply.blob();
+  if (bytes.size !== t.ready) return;
+  const db = await dbReady;
+  if (t.offset && !(await records('chunks',IDBKeyRange.only([t.id,t.offset-32768]))).length)
+    throw Error('Для продолжения откройте исходный профиль браузера');
+  await new Promise((resolve,reject) => {
+    const tx = db.transaction(['chunks','files'],'readwrite');
+    tx.objectStore('chunks').put(bytes,[t.id,t.offset]);
+    if (t.offset+t.ready===t.total) tx.objectStore('files').put(t);
+    tx.oncomplete=resolve; tx.onabort=()=>reject(tx.error);
+  });
+  await fetch('/chunk',{method:'DELETE',headers});
+  if (t.offset+t.ready===t.total) await renderDownloads();
+}
+async function sendLarge(file) {
+  if(onUsb) throw Error('Большие файлы отправляются с телефона на ПК');
+  const key=JSON.stringify([file.name,file.size,file.lastModified]);
+  const id=localStorage.getItem(key) || Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
+  localStorage.setItem(key,id);
+  const headers={'X-Transfer':id,'X-Name':encodeURIComponent(file.name),'X-Size':String(file.size)};
+  const start=await fetch('/transfer',{method:'POST',headers});
+  if(!start.ok) throw Error('Плата занята другой передачей или имя файла слишком длинное');
+  for (;;) {
+    const t=await (await fetch('/transfer',{cache:'no-store'})).json();
+    if(t.id!==id) throw Error('Передача прервана');
+    if(t.offset===file.size) break;
+    status.textContent='Передача '+Math.floor(100*t.offset/file.size)+'%. Оставьте страницу ПК открытой.';
+    if(!t.ready) {
+      const result=await fetch('/chunk',{method:'POST',headers:{'X-Transfer':id,'X-Offset':String(t.offset)},body:file.slice(t.offset,t.offset+32768)});
+      if(!result.ok) throw Error('Не удалось передать часть файла');
+    }
+    await new Promise(r=>setTimeout(r,150));
+  }
+  localStorage.removeItem(key);
+}
+if(onUsb) renderDownloads().catch(()=>{status.textContent='Хранилище браузера недоступно';});
+async function update() {
+  try { await refresh(); if(onUsb) await receiveChunk(); } catch (error) { status.textContent = error.message; }
+  setTimeout(update, onUsb ? 160 : 1500);
+}
+update();
+</script></html>

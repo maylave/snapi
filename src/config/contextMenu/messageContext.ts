@@ -29,12 +29,14 @@ export function getMessageMenuItems(
     {
       id: "reply",
       label: "Ответить",
+      quickLabel: "Ответить",
       icon: MessageSquare,
       action: () => handlers.onReply(message),
     },
     {
       id: "copy",
       label: "Копировать текст",
+      quickLabel: "Копировать",
       icon: Copy,
       action: () => {
         if (handlers.onCopyText) {
@@ -55,6 +57,7 @@ export function getMessageMenuItems(
     {
       id: "forward",
       label: "Переслать",
+      quickLabel: "Переслать",
       icon: Forward,
       action: () => handlers.onForward(message),
     },
@@ -71,6 +74,7 @@ export function getMessageMenuItems(
     {
       id: "delete",
       label: "Удалить",
+      danger: true,
       icon: Trash2,
       disabled: !isAllowedToManage,
       action: () => handlers.onDelete(message),

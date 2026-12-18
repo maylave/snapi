@@ -16,6 +16,7 @@ import {
   Palette,
 } from "lucide-vue-next";
 import AttachmentPicker from "@/components/ui/AttachmentPicker.vue";
+import ComposerTools from "./ComposerTools.vue";
 import SuggestionsMenu from "./SuggestionsMenu.vue";
 import { useChatInput } from "@/composables/useChatInput";
 import { useMessagesStore } from "@/stores/messages";
@@ -568,6 +569,7 @@ const onPanelConfirm = (payload: any) => {
           @change="onFilesSelected"
         />
 
+        <ComposerTools :editor="textareaRef" />
         <div class="flex-1 min-w-0 pb-1">
           <textarea
             ref="textareaRef"

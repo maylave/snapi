@@ -1,3 +1,4 @@
+import { assertStorageCapacity, StorageLimitError } from "../services/profileStorage.js";
 // FileManager.ts
 import { notificationService } from "../services/NotificationService.js";
 import { appServer } from "../api/AppServer.js";
@@ -215,6 +216,14 @@ export class FileManager {
       receipt(saved);
       reportReception(meta, saved ? "completed" : "error");
       return saved ? meta : null;
+    }
+    try {
+      assertStorageCapacity(data.byteLength);
+    } catch (error) {
+      if (!(error instanceof StorageLimitError)) throw error;
+      receipt(false);
+      reportReception(meta, "error", error.message);
+      return null;
     }
     if (meta.fileId) {
       try {

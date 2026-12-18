@@ -2,12 +2,14 @@
 <!-- src/components/ChatHome/message/blocks/FileBlock.vue -->
 
 <script setup lang="ts">
-import { ref, computed, onBeforeUnmount } from "vue";
+import { ref, computed, onBeforeUnmount, watch } from "vue";
 import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
-import { isTauri } from "@tauri-apps/api/core";
+import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 
 import {
   FileText,
+  FolderOpen,
   FileCode2,
   Download,
   Check,
@@ -102,6 +104,18 @@ type DownloadState =
 
 const state = ref<DownloadState>("idle");
 const downloadError = ref("");
+const savedPath = ref("");
+const revealError = ref("");
+watch(() => props.block.url, () => { savedPath.value = ""; revealError.value = ""; });
+
+async function revealDownload() {
+  revealError.value = "";
+  try {
+    await revealItemInDir(savedPath.value);
+  } catch {
+    revealError.value = "Не удалось открыть папку. Проверьте, где находится скачанный файл.";
+  }
+}
 
 const progress = ref(0);
 const receivedBytes = ref(0);
@@ -202,6 +216,7 @@ const downloadFile = async (): Promise<void> => {
 
   resetState();
   downloadError.value = "";
+  revealError.value = "";
   previewError.value = "";
   const fileId = props.block.fileId;
   const url = attachmentDownloadUrl(fileId ? fileUrl(fileId) : props.block.url);
@@ -290,12 +305,26 @@ const downloadFile = async (): Promise<void> => {
         "application/octet-stream"
     });
 
+    const name = attachmentFileName(response, props.block.name);
+    if (isTauri()) {
+      const { directory } = await api.request("attachment:folder:get").catch(() => ({ directory: "" }));
+      currentController.signal.throwIfAborted();
+      const header = JSON.stringify({ name, directory }) + "\n";
+      const payload = await new Blob([header, blob]).arrayBuffer();
+      currentController.signal.throwIfAborted();
+      savedPath.value = await invoke<string>("save_desktop_download", payload);
+      progress.value = 100;
+      state.value = "success";
+      resetTimer = setTimeout(resetState, 3000);
+      return;
+    }
+
     const blobUrl = URL.createObjectURL(blob);
 
     const link = document.createElement("a");
 
     link.href = blobUrl;
-    link.download = attachmentFileName(response, props.block.name);
+    link.download = name;
 
     document.body.appendChild(link);
 
@@ -320,6 +349,7 @@ const downloadFile = async (): Promise<void> => {
     }
 
     console.error("Download error:", error);
+    if (!downloadError.value && typeof error === "string") downloadError.value = error;
 
     state.value = "error";
 
@@ -615,6 +645,13 @@ onBeforeUnmount(() => {
       </Transition>
 
     </button>
+
+    <button v-if="savedPath && !isDownloading" type="button" aria-label="Открыть папку" title="Открыть папку"
+      class="grid size-9 shrink-0 place-items-center rounded-lg text-on-surface-variant hover:bg-white/10"
+      @click.stop="revealDownload">
+      <FolderOpen :size="18" aria-hidden="true" />
+    </button>
+    <p v-if="revealError" role="alert" class="text-xs text-error">{{ revealError }}</p>
 
     <!-- BOTTOM PROGRESS BAR -->
 

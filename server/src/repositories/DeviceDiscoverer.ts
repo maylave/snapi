@@ -77,6 +77,10 @@ export class UserDbService {
     return devices.length > 0 ? devices[0] : null;
   }
 
+  async forgetDevice(deviceId: string) {
+    await db.delete(deviceTable).where(eq(deviceTable.deviceId, deviceId));
+  }
+
   async updateDeviceStatus(
     deviceId: string,
     newStatus: "trusted" | "pending" | "blocked",

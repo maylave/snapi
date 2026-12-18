@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import {
   RotateCcw,
-  Search,
-  X,
   Puzzle,
   ExternalLink,
   CheckCircle2
@@ -16,13 +14,11 @@ import SettingsGroup from "./SettingsGroup.vue";
 import DictionaryManager from "./DictionaryManager.vue";
 import { SETTINGS_DEFINITIONS } from "@/config/settingsDefinitions";
 import { useSettingsStore } from "@/stores/settings";
-import { useModalStore } from "@/stores/appModal";
 import type { SettingDefinition } from "@/types/settings";
-import { APP_VERSION } from "@/version";
+import StorageSettings from "./StorageSettings.vue";
+import AboutApp from "./AboutApp.vue";
 
 const props = defineProps<{ activeTab: string }>();
-
-const modalStore = useModalStore();
 
 const settings = useSettingsStore();
 
@@ -46,10 +42,7 @@ const bindProps = (s: SettingDefinition) => ({
 });
 
 /* ---------- поиск ---------- */
-const query = ref("");
-watch(() => modalStore.payload, (payload) => {
-  if ((payload as { pairing?: string } | null)?.pairing) query.value = "";
-});
+const query = defineModel<string>("query", { default: "" });
 const normalizedQuery = computed(() => query.value.trim().toLowerCase());
 const isSearching = computed(() => normalizedQuery.value.length > 0);
 
@@ -57,12 +50,6 @@ const matches = (s: SettingDefinition) =>
   [s.label, s.description, s.group].some((t) =>
     t?.toLowerCase().includes(normalizedQuery.value),
   );
-
-const onSearchEsc = (e: KeyboardEvent) => {
-  if (!query.value) return; // пусть Esc закрывает окно
-  query.value = "";
-  e.stopPropagation();
-};
 
 /* ---------- секции ---------- */
 interface Section {
@@ -122,29 +109,6 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
 
 <template>
   <div class="mx-auto min-h-full w-full max-w-3xl p-6">
-    <!-- Поиск -->
-    <div class="relative mb-6">
-      <Search
-        class="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-on-surface-variant"
-      />
-      <input
-        v-model="query"
-        type="text"
-        placeholder="Поиск по настройкам..."
-        class="w-full rounded-(--radius-lg) border border-(color:--glass-border) bg-white/5 py-2.5 pr-10 pl-10 text-sm text-on-surface outline-none transition-colors placeholder:text-on-surface-variant/60 focus:border-accent/50"
-        @keydown.esc="onSearchEsc"
-      />
-      <button
-        v-if="query"
-        type="button"
-        title="Очистить"
-        class="absolute top-1/2 right-2 flex size-7 -translate-y-1/2 items-center justify-center rounded-md text-on-surface-variant transition-colors hover:bg-white/5 hover:text-on-surface"
-        @click="query = ''"
-      >
-        <X class="size-4" />
-      </button>
-    </div>
-
     <p
       v-if="isSearching && foundCount > 0"
       class="mb-4 text-xs text-on-surface-variant"
@@ -229,7 +193,7 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
 
     <!-- Пустое состояние -->
     <div
-      v-if="sections.length === 0 && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
+      v-if="sections.length === 0 && props.activeTab !== 'storage' && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
       class="flex h-60 flex-col items-center justify-center opacity-40"
     >
       <p class="text-sm">
@@ -249,18 +213,8 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
       <DictionaryManager />
     </div>
 
-    <!-- Блок «О приложении» -->
-    <div
-      v-if="!isSearching && props.activeTab === 'about'"
-      class="mt-4 flex flex-col gap-4 rounded-(--radius-lg) border border-(color:--glass-border) bg-white/5 p-4"
-    >
-      <div class="flex flex-col gap-2 divide-y divide-white/5 text-xs text-on-surface-variant">
-        <div class="flex items-center justify-between py-2">
-          <span>Версия приложения</span>
-          <span class="font-mono font-medium text-on-surface text-sm">v{{ APP_VERSION }}</span>
-        </div>
-      </div>
-    </div>
+    <StorageSettings v-if="!isSearching && props.activeTab === 'storage'" />
+    <AboutApp v-if="!isSearching && props.activeTab === 'about'" />
 
     <!-- Сброс всех настроек -->
     <div class="mt-10 flex justify-end">

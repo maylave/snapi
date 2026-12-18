@@ -1,7 +1,6 @@
 <script setup lang="ts">
-import DirectConnectionTest from "./DirectConnectionTest.vue";
 import {computed,onMounted,onUnmounted,ref,watch,watchEffect} from "vue";
-import {ArrowLeftRight, CircleCheck, CircleDot, CircleOff, ShieldAlert, Smartphone} from "lucide-vue-next";
+import {ArrowLeftRight, CircleCheck, CircleDot, CircleOff, Network, ScrollText, ShieldAlert, Smartphone} from "lucide-vue-next";
 import {invoke, isTauri} from "@tauri-apps/api/core";
 import {openUrl} from "@tauri-apps/plugin-opener";
 import {useNodeStore} from "@/stores/node";
@@ -9,7 +8,9 @@ import {useModalStore} from "@/stores/appModal";
 import {SnapiQR} from "@/utils/snapiQr";
 import {api} from "@/api/client";
 import type {ApiActions,DeviceInfo} from "@/api/protocol";
+import SnapiUsbDevice from "./SnapiUsbDevice.vue";
 import UiButton from "@/components/ui/UiButton.vue";
+import ConfirmAction from "@/components/ui/ConfirmAction.vue";
 import UiInput from "@/components/ui/UiInput.vue";
 import UiNumberInput from "@/components/ui/UiNumberInput.vue";
 
@@ -107,8 +108,6 @@ async function copyLogs(){
 }
 const connecting=ref(false);
 const connectedEndpoint = ref("");
-const tailscaleMode = ref(localStorage.getItem("snapi.tailscaleMode") === "true");
-watch(tailscaleMode, value => localStorage.setItem("snapi.tailscaleMode", String(value)));
 const ip=ref("");
 const port=ref(0);
 const portField=ref<HTMLElement>();
@@ -117,6 +116,30 @@ function selectDevice(address:unknown){
   port.value=0;
   portField.value?.querySelector("input")?.focus();
 }
+const forgetTarget = ref<{ deviceId: string; hostname?: string }>();
+const forgetting = ref(false);
+const forgetStatus = ref("");
+
+async function forgetDevice(confirmed: boolean) {
+  const target = forgetTarget.value;
+  forgetTarget.value = undefined;
+  if (!confirmed || !target || forgetting.value) return;
+  forgetting.value = true;
+  forgetStatus.value = "";
+  error.value = "";
+  try {
+    await api.request("device:forget", { deviceId: target.deviceId });
+    devices.value = devices.value.filter(device => device.deviceId !== target.deviceId);
+    if (accessDevice.value === target.deviceId) accessDevice.value = "";
+    forgetStatus.value = "Устройство забыто.";
+    await refresh();
+  } catch (reason) {
+    error.value = reason instanceof Error ? reason.message : "Не удалось забыть устройство.";
+  } finally {
+    forgetting.value = false;
+  }
+}
+
 const visibleDevices=computed(()=>{
   const seen=new Map(nearby.value.map(device=>[device.deviceId,device]));
   return [
@@ -237,7 +260,7 @@ async function approveForGroups(deviceId: string) {
   }
 }
 
-async function connect(address:string,peerPort:number, pairing?: { deviceId?: string; addresses?: string[] }, useTailscale = false){
+async function connect(address:string,peerPort:number, pairing?: { deviceId?: string; addresses?: string[] }){
   if(connecting.value)return;
   error.value="";
   connecting.value=true;
@@ -245,7 +268,7 @@ async function connect(address:string,peerPort:number, pairing?: { deviceId?: st
     const target = address.trim();
     const isAddress = target.includes(":") || /^\d+(?:\.\d+){3}$/.test(target);
     connectedEndpoint.value = "";
-    const {device, endpoint} = await api.request("device:connect", useTailscale ? {tailscaleHost: target, port: peerPort} : isAddress
+    const {device, endpoint} = await api.request("device:connect", isAddress
       ? {ip: target, port: peerPort, ...pairing} : {name: target});
     connectedEndpoint.value = endpoint ?? "";
     await refresh();
@@ -458,7 +481,8 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
 </script>
 
 <template>
-  <div class="w-full min-w-0 space-y-3 text-sm text-on-surface">
+  <div class="w-full min-w-0 space-y-3 text-sm text-on-surface" :class="{ 'developer-settings': diagnostics }">
+    <SnapiUsbDevice v-if="!diagnostics && isTauri()" @connect-pc="connect('192.168.77.2', $event)" />
     <section v-if="!diagnostics" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
       <h3 class="font-semibold">Подключить устройство</h3>
       <div class="flex flex-wrap gap-2">
@@ -525,30 +549,38 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
         <UiButton label="Подключить" :disabled="connecting" @click="connect(importedEndpoint.ip, importedEndpoint.port, importedEndpoint)" />
       </div>
     </section>
-    <section v-if="diagnostics" class="rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4 space-y-3">
-      <h3 class="font-semibold">Локальная сеть</h3>
-      <p>Сервер Snapi · {{ api.status.value === "open" ? "подключён" : "нет соединения" }}</p>
-      <p>P2P-порт · {{ info?.peerPort ?? "недоступен" }}</p>
-      <DirectConnectionTest />
-      <p v-if="connectedEndpoint" class="select-all break-all text-xs text-on-surface-variant" role="status">{{ connectedEndpoint }}</p>
-      <p v-if="info?.hostname" class="select-all break-words">Имя в сети · {{ info.hostname }}</p>
-      <p class="break-words">IP этого устройства · {{ info?.addresses.join(", ") || "недоступен" }}</p>
-            <label class="flex items-center gap-2">
-        <input v-model="tailscaleMode" type="checkbox" />
-        Подключение через Tailscale
-      </label>
-      <p v-if="tailscaleMode" class="text-xs text-on-surface-variant">
-        Включите клиент Tailscale на обоих устройствах. Укажите IP или имя MagicDNS и P2P-порт второго Snapi.
-      </p>
-      <form class="flex flex-wrap items-center gap-2" @submit.prevent="connect(ip,port,undefined,tailscaleMode)">
-        <UiInput v-model="ip" aria-label="Имя или IP устройства" :placeholder="tailscaleMode ? 'IP Tailscale или MagicDNS' : 'Имя или IP устройства'" />
-        <span ref="portField"><UiNumberInput v-model="port" :min="0" :max="65535" aria-label="P2P-порт" /></span>
-        <UiButton label="Подключить" :disabled="connecting || !ip.trim()" @click="connect(ip,port,undefined,tailscaleMode)" />
+    <section v-if="diagnostics" class="developer-card">
+      <h3 class="developer-heading"><Network :size="17" aria-hidden="true" /> Локальная сеть</h3>
+      <dl class="developer-details">
+        <div>
+          <dt>Сервер Snapi</dt>
+          <dd class="developer-server" :class="{ 'is-connected': api.status.value === 'open' }">
+            <span aria-hidden="true"></span>{{ api.status.value === "open" ? "Подключён" : "Нет соединения" }}
+          </dd>
+        </div>
+        <div><dt>P2P-порт</dt><dd class="font-mono">{{ info?.peerPort ?? "Недоступен" }}</dd></div>
+        <div v-if="info?.hostname"><dt>Имя в сети</dt><dd>{{ info.hostname }}</dd></div>
+        <div class="developer-addresses">
+          <dt>IP этого устройства</dt>
+          <dd class="font-mono">{{ info?.addresses.join(", ") || "Недоступен" }}</dd>
+        </div>
+      </dl>
+      <p v-if="connectedEndpoint" class="developer-status select-all break-all" role="status">{{ connectedEndpoint }}</p>
+      <form class="developer-connect" @submit.prevent="connect(ip, port)">
+        <label class="developer-field developer-host">
+          <span>Имя или IP устройства</span>
+          <UiInput v-model="ip" placeholder="192.168.1.10" />
+        </label>
+        <label ref="portField" class="developer-field">
+          <span>P2P-порт</span>
+          <UiNumberInput v-model="port" :min="0" :max="65535" />
+        </label>
+        <UiButton class="developer-primary" type="submit" label="Подключить" :disabled="connecting || !ip.trim()" />
       </form>
-      <p v-if="ip && port < 1" class="text-(--menu-text-muted)">Введите P2P-порт второго устройства из раздела «Для разработчиков».</p>
+      <p v-if="ip && port < 1" class="text-xs text-on-surface-variant">Укажите P2P-порт из настроек второго устройства.</p>
     </section>
-    <section v-if="diagnostics" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
-      <h3 class="font-semibold">Журнал диагностики</h3>
+    <section v-if="diagnostics" class="developer-card">
+      <h3 class="developer-heading"><ScrollText :size="17" aria-hidden="true" /> Журнал диагностики</h3>
       <div class="flex flex-wrap gap-2">
         <UiButton v-if="desktopBackend" label="Перезапустить бэкенд"
           :disabled="controllingBackend || restartingBackend || api.status.value !== 'open'" @click="restartBackend" />
@@ -562,15 +594,15 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
       </div>
       <p v-if="restartStatus" role="status">{{ restartStatus }}</p>
       <p v-if="logStatus" role="status">{{ logStatus }}</p>
-      <pre v-if="logText" class="max-h-64 overflow-auto whitespace-pre-wrap break-all text-xs">{{ logText }}</pre>
+      <pre v-if="logText" class="developer-log" tabindex="0" aria-label="Журнал диагностики">{{ logText }}</pre>
       <p v-else class="text-(--menu-text-muted)">Событий пока нет.</p>
     </section>
-    <section v-if="diagnostics && /Android/i.test(platform)" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
-      <h3 class="font-semibold">Обновление Android</h3>
+    <section v-if="diagnostics && /Android/i.test(platform)" class="developer-card">
+      <h3 class="developer-heading"><Smartphone :size="17" aria-hidden="true" /> Обновление Android</h3>
       <p>Запустите раздачу APK на ПК командой <code>npm run serve:android</code> и вставьте показанный адрес Wi-Fi.</p>
       <form class="flex flex-wrap gap-2" @submit.prevent="openUpdatePage">
         <UiInput v-model="updateAddress" aria-label="Адрес обновления" placeholder="http://192.168.1.10:4174" />
-        <UiButton label="Открыть страницу обновления" @click="openUpdatePage" :disabled="!updateAddress.trim()" />
+        <UiButton type="submit" label="Открыть страницу обновления" :disabled="!updateAddress.trim()" />
       </form>
       <p v-if="updateError" role="alert">{{ updateError }}</p>
     </section>
@@ -581,6 +613,10 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
         <UiButton v-if="!diagnostics && hasTrustedConnection" label="Синхронизировать" :disabled="syncing" @click="syncNow" />
       </div>
     </div>
+    <ConfirmAction :open="!!forgetTarget" title="Забыть устройство"
+      :message="'Разорвать связь с устройством «' + (forgetTarget?.hostname || forgetTarget?.deviceId || '') + '»? Для нового подключения понадобится подтвердить доступ снова. История чатов останется на этом устройстве.'"
+      confirm-label="Забыть" cancel-label="Отмена" highlight="cancel" @decision="forgetDevice" />
+    <p v-if="forgetStatus" role="status">{{ forgetStatus }}</p>
     <p v-if="syncStatus" role="status">{{ syncStatus }}</p>
     <p v-if="error" role="alert" class="text-(--color-error)">{{ error }}</p>
     <div v-if="!visibleDevices.length && (loadingDevices || searchingDevices)" role="status" class="space-y-2">
@@ -654,6 +690,8 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
           <UiButton label="Разрешить" @click="chooseRelationship(device)" />
           <UiButton label="Подтвердить для групп" :disabled="connecting" @click="approveForGroups(device.deviceId)" />
         </div>
+        <UiButton v-if="device.status !== 'discovered'" label="Забыть устройство" :disabled="forgetting"
+          @click="forgetTarget = device" />
         <UiButton v-if="device.ip && device.port && !device.connected && device.status!=='blocked'"
           label="Подключить" :disabled="connecting" @click="connect(device.ip,device.port)" />
         <UiButton v-else-if="diagnostics && device.status==='trusted' && !device.connected && (device.ip || device.ipAddress)"
@@ -663,6 +701,89 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
   </div>
 </template>
 <style scoped>
+.developer-settings {
+  --color-surface-container-lowest: var(--color-surface-container-high);
+}
+.developer-card {
+  display: grid;
+  gap: .85rem;
+  padding: clamp(.85rem, 3vw, 1.15rem);
+  border: 1px solid var(--menu-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-container);
+}
+.developer-heading {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  font-weight: 600;
+}
+.developer-heading svg { color: var(--color-accent); }
+.developer-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: .65rem;
+}
+.developer-details > div {
+  padding: .6rem .7rem;
+  border-radius: var(--radius-default);
+  background: var(--color-surface-container-high);
+}
+.developer-addresses { grid-column: 1 / -1; }
+.developer-details dt, .developer-field > span {
+  color: var(--color-on-surface-variant);
+  font-size: .75rem;
+}
+.developer-details dd {
+  margin: .2rem 0 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.developer-server {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+}
+.developer-server > span {
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: var(--color-on-surface-variant);
+  flex-shrink: 0;
+}
+.developer-server.is-connected > span { background: var(--color-accent); }
+.developer-connect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: .55rem;
+}
+.developer-field { display: grid; gap: .3rem; }
+.developer-host { flex: 1 1 12rem; min-width: 0; }
+.developer-host input { max-width: none; }
+.developer-connect button { min-height: 2.4rem; }
+.developer-primary {
+  --color-surface-container-lowest: color-mix(in srgb, var(--color-accent) 20%, var(--color-surface-container-high));
+}
+.developer-settings :deep(button:disabled) { opacity: .55; cursor: default; }
+.developer-settings :deep(button:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+.developer-settings :deep(input::placeholder) { color: var(--color-on-surface-variant); opacity: 1; }
+.developer-status { font-size: .75rem; color: var(--color-on-surface-variant); }
+.developer-log {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  padding: .75rem;
+  border: 1px solid var(--menu-border);
+  border-radius: var(--radius-default);
+  background: var(--color-surface-container-high);
+  font-size: .75rem;
+}
+
 .pairing-dialog {
   position: fixed;
   inset: 0;

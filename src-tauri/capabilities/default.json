@@ -1,14 +1,15 @@
 {
 	"$schema": "../gen/schemas/desktop-schema.json",
 	"identifier": "default",
-	"description": "Capability for the main window",
-	"windows": ["main", "notification", "installer"],
+	"description": "Capability for Snapi windows",
+	"windows": ["main", "notification", "installer", "mini-chat"],
 	"permissions": [
 		"core:default",
 		"opener:default",
 		"core:window:allow-set-position",
 		"core:window:allow-show",
 		"core:window:allow-hide",
+		"core:window:allow-center",
 		"core:window:allow-close",
 		"core:window:allow-destroy",
 		"core:window:allow-minimize",
@@ -18,6 +19,10 @@
 		"core:window:allow-inner-size",
 		"core:window:allow-set-size",
 		"core:window:allow-set-always-on-top",
-		"core:window:allow-set-skip-taskbar"
+		"core:window:allow-set-skip-taskbar",
+		"core:window:allow-set-focus",
+		"core:window:allow-is-visible",
+		"core:window:allow-outer-position",
+		"core:window:allow-inner-position"
 	]
 }

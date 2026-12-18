@@ -45,6 +45,7 @@ export function getChatMenuItems(
 			{
 				id: 'deleteNode',
 				label: 'Удалить',
+				danger: true,
 				icon: Trash2,
 				action: handlers.onDeleteNode
 			}

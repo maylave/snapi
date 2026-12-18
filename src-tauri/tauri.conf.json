@@ -1,7 +1,7 @@
 {
 	"$schema": "https://schema.tauri.app/config/2",
 	"productName": "Snapi",
-	"version": "0.20.11",
+	"version": "0.20.12",
 	"identifier": "com.mi.snapi-app",
 	"build": {
 		"beforeDevCommand": "npm run dev",
@@ -38,6 +38,27 @@
 				"shadow": false,
 				"skipTaskbar": true
 			},
+
+			{
+				"label": "mini-chat",
+				"title": "Snapi — Mini Chat",
+				"url": "index.html#/mini-chat",
+				"width": 250,
+				"height": 410,
+				"minWidth": 250,
+				"minHeight": 410,
+				"resizable": false,
+				"maximizable": false,
+				"minimizable": false,
+				"decorations": false,
+				"transparent": true,
+				"alwaysOnTop": true,
+				"visible": false,
+				"focus": false,
+				"shadow": false,
+				"skipTaskbar": true,
+				"dragDropEnabled": false
+			},
 			{
 				"label": "installer",
 				"title": "Установка Snapi",
@@ -59,9 +80,7 @@
 	"bundle": {
 		"active": true,
 		"targets": "all",
-		"externalBin": [
-			"binaries/snapi-server"
-		],
+		"externalBin": ["binaries/snapi-server"],
 		"icon": [
 			"icons/32x32.png",
 			"icons/128x128.png",
@@ -75,10 +94,8 @@
 				"headerImage": "icons/installer-header.bmp",
 				"sidebarImage": "icons/installer-sidebar.bmp",
 				"installMode": "currentUser",
-				"languages": [
-					"Russian",
-					"English"
-				],
+				"installerHooks": "installer-hooks.nsh",
+				"languages": ["Russian", "English"],
 				"displayLanguageSelector": true
 			}
 		}

@@ -1,7 +1,9 @@
+import { FILES_DIR, reserveUpload, StorageLimitError } from "../services/profileStorage.js";
+export { FILES_DIR };
 import { keepAttachment } from "../services/localRetention.js";
 import { logDiagnostic } from "../services/diagnostics.js";
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, createReadStream, createWriteStream } from "node:fs";
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync, createReadStream, createWriteStream } from "node:fs";
+import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
@@ -14,18 +16,23 @@ export const LEGACY_UPLOADS_DIR = activeProfileId === "legacy"
   ? path.resolve("uploads")
   : path.join(profileDataDir, "uploads");
 
-export const FILES_DIR = path.join(profileDataDir, "data", "files");
 const oldFiles = path.resolve("data/files");
-if (activeProfileId === "legacy" && oldFiles !== FILES_DIR && existsSync(oldFiles)) {
+const migrationMarker = path.join(profileDataDir, ".legacy-files-migrated");
+if (activeProfileId === "legacy" && oldFiles !== FILES_DIR && existsSync(oldFiles) && !existsSync(migrationMarker)) {
+  let complete = true;
   mkdirSync(FILES_DIR, { recursive: true });
   for (const name of readdirSync(oldFiles)) {
     if (!/^[a-f0-9-]{36}(?:\.json)?$/i.test(name)) continue;
     try {
       copyFileSync(path.join(oldFiles, name), path.join(FILES_DIR, name), constants.COPYFILE_EXCL);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") logDiagnostic("attachment.migration.failed", name);
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        complete = false;
+        logDiagnostic("attachment.migration.failed", name);
+      }
     }
   }
+  if (complete) writeFileSync(migrationMarker, "");
 }
 const liveFiles = new Map<string, { data: Buffer; name: string; mime: string; size: number }>();
 const liveFileBudget = 128 * 1024 * 1024;
@@ -55,6 +62,21 @@ export function rememberLiveFile(id: string, data: Buffer, name: string, mime: s
 
 const INLINE_TYPES = /^(image|video|audio)\//;
 
+const mediaTypes: Readonly<Record<string, string>> = {
+  mp4: "video/mp4", m4v: "video/mp4", mov: "video/quicktime", mkv: "video/x-matroska",
+  avi: "video/x-msvideo", webm: "video/webm", mp3: "audio/mpeg", wav: "audio/wav",
+  ogg: "audio/ogg", m4a: "audio/mp4", flac: "audio/flac", jpeg: "image/jpeg",
+  jpg: "image/jpeg", png: "image/png", gif: "image/gif", webp: "image/webp", avif: "image/avif",
+};
+
+function readRange(value: string, size: number) {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(value);
+  if (!match || !size || (!match[1] && !match[2])) return null;
+  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
+  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start <= end ? { start, end } : null;
+}
+
 const sendJson = (res: ServerResponse, status: number, body: unknown) => {
   res.writeHead(status, { "Content-Type": "application/json" });
   res.end(JSON.stringify(body));
@@ -68,15 +90,30 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
     const name = url.searchParams.get("name") ?? "file";
     const mime = req.headers["content-type"] ?? "application/octet-stream";
 
-    await pipeline(req, createWriteStream(path.join(FILES_DIR, id), { flush: true }));
-    const { size } = await stat(path.join(FILES_DIR, id));
-    await writeFile(
-      path.join(FILES_DIR, `${id}.json`),
-      JSON.stringify({ name, mime, size }),
-      { flush: true },
-    );
-
-    sendJson(res, 201, { id, name, mime, size });
+    const file = path.join(FILES_DIR, id);
+    const temporary = file + ".part";
+    let size = 0;
+    let reservation: ReturnType<typeof reserveUpload> | undefined;
+    try {
+      reservation = reserveUpload(req.headers["content-length"] === undefined ? undefined : Number(req.headers["content-length"]));
+      const maxBytes = reservation.maxBytes;
+      await pipeline(req, async function* (source) {
+        for await (const chunk of source) {
+          size += chunk.length;
+          if (size > maxBytes) throw new StorageLimitError();
+          yield chunk;
+        }
+      }, createWriteStream(temporary, { flush: true }));
+      await writeFile(file + ".json", JSON.stringify({ name, mime, size }), { flush: true });
+      await rename(temporary, file);
+      sendJson(res, 201, { id, name, mime, size });
+    } catch (error) {
+      await Promise.allSettled([rm(temporary, { force: true }), rm(file + ".json", { force: true })]);
+      if (!(error instanceof StorageLimitError)) throw error;
+      if (!res.destroyed) sendJson(res, 507, { error: error.message });
+    } finally {
+      reservation?.release();
+    }
     return true;
   }
 
@@ -93,19 +130,27 @@ export const fileRoutes: HttpRoute = async (req, res, url) => {
         const info = await stat(file);
         if (!info.isFile() || info.size !== meta.size) throw new Error("Attachment incomplete");
       }
-      const inline = !url.searchParams.has("download") && INLINE_TYPES.test(meta.mime);
-      res.writeHead(200, {
-        "Content-Type": meta.mime,
+      const extension = path.extname(meta.name).slice(1).toLowerCase();
+      const mime = meta.mime === "application/octet-stream" && Object.hasOwn(mediaTypes, extension) ? mediaTypes[extension] : meta.mime;
+      const inline = !url.searchParams.has("download") && INLINE_TYPES.test(mime);
+      const range = inline && req.headers.range ? readRange(req.headers.range, meta.size) : undefined;
+      if (range === null) {
+        res.writeHead(416, { "Content-Range": "bytes */" + meta.size }).end();
+        return true;
+      }
+      res.writeHead(range ? 206 : 200, {
+        "Content-Type": mime,
         "Cache-Control": "no-store",
-        "Content-Length": meta.size,
+        "Content-Length": range ? range.end - range.start + 1 : meta.size,
+        ...(inline ? { "Accept-Ranges": "bytes" } : {}),
+        ...(range ? { "Content-Range": "bytes " + range.start + "-" + range.end + "/" + meta.size } : {}),
         "Access-Control-Expose-Headers": "Content-Disposition",
         "X-Content-Type-Options": "nosniff",
-        // Всё, кроме медиа, только скачивается — загруженный HTML не исполнится
-        "Content-Disposition": `${inline ? "inline" : "attachment"}; filename*=UTF-8''${encodeURIComponent(meta.name)}`,
+        "Content-Disposition": (inline ? "inline" : "attachment") + "; filename*=UTF-8''" + encodeURIComponent(meta.name),
       });
       if (req.method === "HEAD") res.end();
-      else if (live) res.end(live.data);
-      else await pipeline(createReadStream(file), res);
+      else if (live) res.end(range ? live.data.subarray(range.start, range.end + 1) : live.data);
+      else await pipeline(createReadStream(file, range), res);
     } catch {
       logDiagnostic("attachment.http.unavailable");
       if (!res.headersSent && !res.destroyed) {

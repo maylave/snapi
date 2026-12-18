@@ -1,3 +1,11 @@
+export type StorageCategory = "images" | "videos" | "audio" | "files" | "messages";
+export type StorageEntry = { id: string; label: string; bytes: number; at?: number; chat?: string };
+export type StorageSnapshot = {
+  totalBytes: number;
+  limitBytes: number | null;
+  categories: Record<StorageCategory, { count: number; bytes: number }>;
+};
+
 // src/api/protocol.ts
 import type { AnyMessageContent } from "@/types/message";
 
@@ -133,6 +141,7 @@ export interface ApiActions {
   };
 
   "device:approve": { req: { deviceId: string }; res: { success: boolean } };
+  "device:forget": { req: { deviceId: string }; res: { success: boolean } };
   "device:block": { req: { deviceId: string }; res: { success: boolean } };
   "file:recover": {req:{fileId:string};res:{requested:number}};
   "device:relationship:set": { req: { deviceId: string; kind: "personal" | "contact"; reply?: boolean }; res: { chatId?: string } };
@@ -140,6 +149,11 @@ export interface ApiActions {
   "device:logs": { req: void; res: { at: string; event: string; detail: string }[] };
   "device:diagnostics": { req: void; res: {deviceId?:string; hostname?:string; peerPort?:number; addresses:string[]} };
   "device:access:set": { req: { deviceId: string; mode: "none" | "all" | "chat"; chatId?: string; minutes: number }; res: { success: boolean } };
+  "storage:list": { req: { category: StorageCategory; offset: number }; res: { items: StorageEntry[]; hasMore: boolean } };
+  "storage:delete": { req: { category: StorageCategory; ids: string[] }; res: { deleted: number; failed: number } };
+  "storage:stats": { req: void; res: StorageSnapshot };
+  "storage:limit": { req: { limitBytes: number | null }; res: StorageSnapshot };
+  "storage:clear": { req: { category: StorageCategory }; res: StorageSnapshot };
   "attachment:folder:get": { req: void; res: { directory: string } };
   "attachment:folder:set": { req: { directory: string }; res: { directory: string } };
   "attachment:failures": { req: void; res: AttachmentFailure[] };
@@ -226,6 +240,7 @@ export interface ServerEvents {
   "message:receiving": { chatId: string; messageId: string; deviceId: string; receiving: boolean };
   "message:new": { chatId: string; message: ServerMessage };
   "message:edited": { messageId: string; newContent: MessageContent };
+  "storage:messages-cleared": Record<string, never>;
   "message:deleted": { messageId: string; chatId: string };
   "message:read": { messageIds: string[] };
 

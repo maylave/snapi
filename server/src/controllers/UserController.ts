@@ -58,6 +58,10 @@ export class UserController {
 		appServer.notifySync('device', 'syncing', { targetDevice: deviceId })
 	}
 
+	async forgetDevice(deviceId: string) {
+		await this.userDb.forgetDevice(deviceId)
+	}
+
 	async blockDevice(deviceId: string) {
 		await this.userDb.updateDeviceStatus(deviceId, 'blocked')
 

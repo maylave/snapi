@@ -66,6 +66,9 @@ const buildEnvironment = {
 const tauri = spawnSync(process.execPath, [
   "node_modules/@tauri-apps/cli/tauri.js", "android", "build",
   "--debug", "--apk", "--target", "aarch64",
+  ...(process.env.SNAPI_FRONTEND_DIST
+    ? ["--config", JSON.stringify({ build: { frontendDist: "../" + process.env.SNAPI_FRONTEND_DIST } })]
+    : []),
 ], { cwd: root, env: buildEnvironment, stdio: ["inherit", "inherit", "pipe"], encoding: "utf8" });
 if (tauri.error) throw tauri.error;
 process.stderr.write(tauri.stderr ?? "");

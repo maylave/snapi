@@ -1,3 +1,4 @@
+import { storageSnapshot, setStorageLimit, clearStorage, listStorage, deleteStorageItems } from "../services/profileStorage.js";
 import { attachmentFolder, setAttachmentFolder, transferFailures } from "../services/attachmentStorage.js";
 import { getLocalRetention, setLocalRetention } from "../services/localRetention.js";
 import { peerAccess, setPeerAccess } from "../network/peerAccess.js";
@@ -48,6 +49,22 @@ export function getDeviceTransferConfig(): DeviceTransferConfig {
 }
 
 export function registerDeviceHandlers(userController: UserController, getPeerPort: () => number | undefined, onTrustChange: (id:string, trusted:boolean) => void, myDeviceId: string, createContactChat: (id: string, name: string) => Promise<void>, identifyPeer: (socket: WebSocket) => string | undefined, getDeviceHostname: (id: string) => string | undefined) {
+  appServer.register("storage:list", async data => listStorage(data?.category, data?.offset));
+  appServer.register("storage:delete", async data => {
+    const { deletedMessages, deleted, failed } = deleteStorageItems(data?.category, data?.ids);
+    for (const message of deletedMessages) appServer.notify("message:deleted", message);
+    return { deleted, failed };
+  });
+  appServer.register("storage:stats", async () => storageSnapshot());
+  appServer.register("storage:limit", async data => {
+    setStorageLimit(data?.limitBytes);
+    return storageSnapshot();
+  });
+  appServer.register("storage:clear", async data => {
+    const snapshot = clearStorage(data?.category);
+    if (data?.category === "messages") appServer.notify("storage:messages-cleared", {});
+    return snapshot;
+  });
   appServer.register("attachment:folder:get", async () => ({ directory: attachmentFolder() }));
   appServer.register("attachment:folder:set", async data => ({ directory: setAttachmentFolder(data?.directory) }));
   appServer.register("attachment:failures", async () => transferFailures());
@@ -119,6 +136,23 @@ export function registerDeviceHandlers(userController: UserController, getPeerPo
     await userController.blockDevice(data.deviceId);
     setPeerAccess(data.deviceId, { mode: "none" });
     onTrustChange(data.deviceId,false);
+    return { success: true };
+  });
+
+  appServer.register("device:forget", async (data) => {
+    const id = data?.deviceId;
+    if (typeof id !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id) || id === myDeviceId) {
+      throw new Error("Некорректный код устройства.");
+    }
+
+    setPeerAccess(id, { mode: "none" });
+    await userController.forgetDevice(id);
+    const socket = activeDeviceSockets.get(id);
+    try {
+      onTrustChange(id, false);
+    } finally {
+      socket?.close();
+    }
     return { success: true };
   });
 

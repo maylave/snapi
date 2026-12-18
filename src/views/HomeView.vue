@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import LayoutBackground from '@/components/ChatHome/layout/LayoutBackground.vue'
 import LayoutMain from '@/components/ChatHome/layout/LayoutMain.vue'
+import DesktopNavigation from '@/components/ChatHome/layout/DesktopNavigation.vue'
+import SidebarResizeHandle from '@/components/ChatHome/layout/SidebarResizeHandle.vue'
 import LayoutSidebar from '@/components/ChatHome/layout/LayoutSidebar.vue'
 import RightSidebar from '@/components/ChatHome/right-sidebar/RightSidebar.vue'
 import ContexMenu from '@/components/ui/ContexMenu.vue'
@@ -170,11 +172,13 @@ watch(
 			:background="backgroundStore.currentBackground"
 		/>
 
+		<DesktopNavigation v-if="!mobile" />
+
 		<!-- ПЛАВАЮЩАЯ КНОПКА (Стрелка по центру левого края) -->
 		<button
 			v-if="!mobile && !appStore.isLeftSidebarOpen"
 			@click="appStore.toggleLeftSidebar()"
-			class="absolute left-0 top-1/2 -translate-y-1/2 z-50 flex items-center justify-center w-8 h-24 bg-[var(--sidebar-bg,#122131)]/70 backdrop-blur-lg border border-white/10 border-l-0 rounded-r-2xl text-[var(--color-on-surface-variant)] hover:text-white hover:bg-[var(--sidebar-bg,#122131)]/90 hover:w-10 transition-all duration-300 shadow-lg cursor-pointer"
+			class="open-chat-sidebar absolute left-0 top-1/2 -translate-y-1/2 z-50 flex items-center justify-center w-8 h-24 bg-[var(--sidebar-bg,#122131)]/70 backdrop-blur-lg border border-white/10 border-l-0 rounded-r-2xl text-[var(--color-on-surface-variant)] hover:text-white hover:bg-[var(--sidebar-bg,#122131)]/90 hover:w-10 transition-all duration-300 shadow-lg cursor-pointer"
 			title="Открыть панель"
 		>
 			<svg
@@ -197,13 +201,17 @@ watch(
 			:inert="mobile && !appStore.isLeftSidebarOpen"
 		/>
 
+		<SidebarResizeHandle v-if="!mobile && appStore.isLeftSidebarOpen" side="left" />
+
 		<!-- ГЛАВНАЯ ЗОНА (ЧАТ) -->
 		<LayoutMain
 			@conversation="conversation = $event"
 			@mode-selected="mobile && closeDrawers()"
 			:inert="drawerOpen"
-			class="relative z-10 min-w-0 flex-1 bg-transparent"
+			class="chat-workspace relative z-10 min-w-0 flex-1 bg-transparent"
 		/>
+
+		<SidebarResizeHandle v-if="!mobile && appStore.isRightSidebarOpen" side="right" />
 
 		<RightSidebar
 			:inert="mobile && !appStore.isRightSidebarOpen"
@@ -252,6 +260,12 @@ watch(
 	</div>
 </template>
 <style scoped>
+.home.sidebar-resizing { cursor: col-resize; user-select: none; }
+.home.sidebar-resizing > :is(.home-left, .home-right) { transition: none; }
+.home:has(> .desktop-navigation) > .open-chat-sidebar {
+	inset-inline-start: 54px;
+}
+
 @media (max-width: 767px) {
 	.home {
 		height: var(--snapi-viewport-height, 100dvh);

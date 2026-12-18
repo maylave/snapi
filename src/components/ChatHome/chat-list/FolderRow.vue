@@ -7,6 +7,7 @@ import { getNodeIcon } from "@/utils/nodeIcons";
 
 const props = defineProps<{
   node: AppNode;
+  drillDown?: boolean;
 }>();
 
 const folderMeta = computed(() => props.node.metaDate.folder);
@@ -22,6 +23,8 @@ const legacyIcon = computed(() =>
   <div
     class="flex items-center p-2 rounded-[var(--sidebar-item-radius,0.5rem)] cursor-pointer text-[var(--color-on-surface-variant)] hover:bg-[var(--menu-hover)] hover:text-[var(--color-on-surface)] transition-colors"
   >
+    <span v-if="node.metaDate.markColor" class="me-1.5 h-5 w-0.5 shrink-0 rounded-full"
+      :style="{ backgroundColor: node.metaDate.markColor }" aria-label="Цветная метка" />
     <!-- Иконка стрелочки (развернуто/свернуто) -->
     <span
       class="mr-1.5 shrink-0 transition-transform duration-200"

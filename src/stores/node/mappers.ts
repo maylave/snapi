@@ -10,7 +10,9 @@ export function mapChatNodeToAppNode(serverNode: ChatNode): AppNode {
     label: s.name ?? s.label ?? (isFolder ? "Новая папка" : "Новый чат"),
     type: isFolder ? "folder" : "chat",
     parentId: s.parentId ? String(s.parentId) : undefined,
-    metaDate: isFolder
+    metaDate: {
+      ...(typeof s.metadata?.markColor === "string" ? { markColor: s.metadata.markColor } : {}),
+      ...(isFolder
       ? { folder: { collapsed: false, ...(s.metadata?.folder || {}) } }
       : {
           chat: {
@@ -20,6 +22,7 @@ export function mapChatNodeToAppNode(serverNode: ChatNode): AppNode {
               s.metadata?.lastMessagePreview || "Нет сообщений",
             ...(s.metadata?.chat || {}),
           },
-        },
+        }),
+    },
   };
 }

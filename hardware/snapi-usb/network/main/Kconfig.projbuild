@@ -1,0 +1,7 @@
+menu "Snapi USB"
+    config SNAPI_WIFI_PASSWORD
+        string "Password for Snapi USB Wi-Fi"
+        default ""
+        help
+            Set a unique WPA2 password between 8 and 63 characters.
+endmenu

@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS group_chats (
   peers TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS message_id_floor (
+	device_id TEXT PRIMARY KEY NOT NULL,
+	mid INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS messages (
 	mid INTEGER NOT NULL,
 	device_id TEXT NOT NULL,

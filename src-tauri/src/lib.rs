@@ -1,3 +1,6 @@
+mod snapi_usb;
+#[cfg(not(mobile))]
+mod downloads;
 #[cfg(target_os = "windows")]
 mod windows_hello;
 #[cfg(windows)]
@@ -138,7 +141,18 @@ fn is_server_running_on_port(port: u16) -> bool {
         Ok(a) => a,
         Err(_) => return false,
     };
-    TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+    use std::io::{Read, Write};
+    let timeout = Duration::from_millis(150);
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, timeout) else { return false };
+    let _ = stream.set_read_timeout(Some(timeout));
+    let _ = stream.set_write_timeout(Some(timeout));
+    if stream.write_all(b"GET /api/health HTTP/1.0\r\nHost: localhost\r\n\r\n").is_err() { return false; }
+    let mut response = String::new();
+    if stream.take(4096).read_to_string(&mut response).is_err() { return false; }
+    response.split_once("\r\n\r\n")
+        .filter(|(headers, _)| headers.split_whitespace().nth(1) == Some("200"))
+        .and_then(|(_, body)| serde_json::from_str::<serde_json::Value>(body).ok())
+        .is_some_and(|body| body["app"] == "snapi" && body["status"] == "ok")
 }
 
 fn find_active_server_port() -> Option<u16> {
@@ -368,15 +382,31 @@ fn linux_backend(app: &tauri::AppHandle) -> std::io::Result<std::process::Child>
 
 #[cfg(not(mobile))]
 #[tauri::command]
-fn start_local_backend(app: tauri::AppHandle) -> Result<(), String> {
+async fn start_local_backend(app: tauri::AppHandle, incompatible_port: Option<u16>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || ensure_local_backend(app, incompatible_port))
+        .await.map_err(|error| error.to_string())?
+}
+
+#[cfg(not(mobile))]
+fn ensure_local_backend(app: tauri::AppHandle, incompatible_port: Option<u16>) -> Result<(), String> {
+    static START_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = START_LOCK.lock().map_err(|error| error.to_string())?;
+    if let Some(port) = incompatible_port.filter(|port| is_server_running_on_port(*port)) {
+        #[cfg(windows)]
+        {
+            find_server_binary().ok_or("Новая копия сервера Snapi не найдена.")?;
+            stop_incompatible_windows_backend(port)?;
+        }
+        #[cfg(not(windows))]
+        return Err(format!("Обновите локальный сервер Snapi на порту {port}."));
+    }
     if find_active_server_port().is_some() {
         return Ok(());
     }
 
     #[cfg(target_os = "linux")]
     {
-        linux_backend(&app).map_err(|error| error.to_string())?;
-        return Ok(());
+        return wait_for_backend(linux_backend(&app).map_err(|error| error.to_string())?);
     }
 
     #[cfg(windows)]
@@ -389,16 +419,69 @@ fn start_local_backend(app: tauri::AppHandle) -> Result<(), String> {
             .and_then(|data| serde_json::from_str::<serde_json::Value>(&data).ok())
             .and_then(|data| data["workingDirectory"].as_str().map(PathBuf::from))
             .filter(|dir| dir.is_absolute() && dir.is_dir());
-        Command::new(&bin)
+        let child = Command::new(&bin)
             .current_dir(saved_dir.as_deref().unwrap_or(default_dir))
             .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
             .spawn()
             .map_err(|error| error.to_string())?;
-        return Ok(());
+        return wait_for_backend(child);
     }
 
     #[cfg(not(any(windows, target_os = "linux")))]
     Err("Запуск локального сервера недоступен на этой платформе.".into())
+}
+
+#[cfg(windows)]
+fn stop_incompatible_windows_backend(port: u16) -> Result<(), String> {
+    // Match the exact loopback listener and the Snapi sidecar process image.
+    let script = r#"
+$ErrorActionPreference = 'Stop'
+$listeners = @(Get-NetTCPConnection -LocalAddress 127.0.0.1 -LocalPort ([int]$env:SNAPI_RECOVERY_PORT) -State Listen)
+if ($listeners.Count -ne 1) { exit 1 }
+$owner = $listeners[0].OwningProcess
+$server = Get-CimInstance Win32_Process -Filter "ProcessId=$owner"
+$parent = Get-CimInstance Win32_Process -Filter "ProcessId=$($server.ParentProcessId)"
+$sidecar = '^snapi-server(?:-x86_64-pc-windows-msvc)?\.exe$'
+$isSidecar = $server.ExecutablePath -and $server.Name -match $sidecar
+$isPackagedNode = $server.Name -eq 'node.exe' -and
+    $server.ExecutablePath -match '[\\/]caxa[\\/](?:applications[\\/])?snapi-[^\\/]+[\\/].*node\.exe$' -and
+    $server.CommandLine -match '[\\/]index\.cjs(?:"|\s|$)'
+$isWrappedNode = $server.Name -eq 'node.exe' -and
+    $parent.ExecutablePath -and $parent.Name -match $sidecar -and
+    $server.CommandLine -match '[\\/]index\.cjs(?:"|\s|$)'
+if (!$isSidecar -and !$isPackagedNode -and !$isWrappedNode) { exit 2 }
+Stop-Process -Id $owner -ErrorAction Stop
+"#;
+    let status = Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("SNAPI_RECOVERY_PORT", port.to_string())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|error| error.to_string())?;
+    if !status.success() {
+        return Err("Не удалось подтвердить, что порт занят старым сервером Snapi.".into());
+    }
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while is_server_running_on_port(port) {
+        if std::time::Instant::now() >= deadline {
+            return Err("Старый сервер Snapi не остановился.".into());
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Ok(())
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn wait_for_backend(mut child: std::process::Child) -> Result<(), String> {
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while std::time::Instant::now() < deadline {
+        if is_server_running_on_port(get_saved_port()) { return Ok(()); }
+        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            return Err(format!("Сервер Snapi завершился при запуске ({status})."));
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Err("Сервер Snapi не ответил за 20 секунд.".into())
 }
 
 #[tauri::command]
@@ -457,6 +540,10 @@ pub fn run() {
             get_default_install_dir,
             perform_installation,
             launch_installed_app,
+            downloads::save_desktop_download,
+            snapi_usb::discover_snapi_usb,
+            snapi_usb::send_to_snapi_usb,
+            snapi_usb::usb_file_part,
             start_local_backend,
             #[cfg(target_os = "windows")]
             windows_hello::windows_hello_available,
@@ -496,46 +583,12 @@ pub fn run() {
                 return Ok(());
             }
 
-            // 1. Проверяем, запущен ли уже бэкенд на каком-либо порту (3000..3025)
-            if let Some(active_port) = find_active_server_port() {
-                println!(">>> Backend server is ALREADY RUNNING on 127.0.0.1:{}, skipping launch.", active_port);
-            } else {
-                #[cfg(target_os = "linux")]
-                if let Err(error) = linux_backend(app.handle()) {
-                    eprintln!("Snapi backend failed to start: {error}");
-                } else {
-                    for _ in 0..40 {
-                        if find_active_server_port().is_some() { break; }
-                        std::thread::sleep(Duration::from_millis(100));
-                    }
+            let handle = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = start_local_backend(handle, None).await {
+                    eprintln!("Snapi backend: {error}");
                 }
-                #[cfg(windows)]
-                if let Some(bin_path) = find_server_binary() {
-                    println!(">>> Launching detached background backend server: {:?}", bin_path);
-                    let work_dir = bin_path.parent().unwrap_or(Path::new("."));
-                    let mut cmd = Command::new(&bin_path);
-                    cmd.current_dir(work_dir);
-
-                    #[cfg(windows)]
-                    cmd.creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS);
-
-                    match cmd.spawn() {
-                        Ok(child) => {
-                            println!(">>> Backend server spawned independently with PID: {}", child.id());
-                            for _ in 0..40 {
-                                if let Some(p) = find_active_server_port() {
-                                    println!(">>> Backend server is READY on port {}!", p);
-                                    break;
-                                }
-                                std::thread::sleep(Duration::from_millis(100));
-                            }
-                        }
-                        Err(e) => {
-                            eprintln!(">>> Failed to spawn backend server: {:?}", e);
-                        }
-                    }
-                }
-            }
+            });
 
             // 2. Обработка обычного запуска или режима уведомления
             if is_notification_only {
@@ -583,6 +636,11 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_biometry::init());
 
     builder
+        .invoke_handler(tauri::generate_handler![
+            snapi_usb::discover_snapi_usb,
+            snapi_usb::send_to_snapi_usb,
+            snapi_usb::usb_file_part,
+        ])
         .run(tauri::generate_context!())
         .expect("failed to start Snapi Mobile");
 }

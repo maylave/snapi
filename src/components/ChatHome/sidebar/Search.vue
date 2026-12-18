@@ -1,26 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
-import { useModalStore } from "@/stores/appModal";
+import { ref } from "vue";
 
-// Пропсы и события для связи с родителем (например, шапкой)
-const props = defineProps<{
-  modelValue?: string;
-}>();
-
-const emit = defineEmits<{
-  (e: "update:modelValue", value: string): void;
-  (e: "search", value: string): void;
-}>();
-
-const modalStore = useModalStore();
-const searchQuery = ref(props.modelValue ?? "");
+const searchQuery = defineModel<string>({ default: "" });
+const emit = defineEmits<{ submit: []; focusChange: [focused: boolean] }>();
 const isFocused = ref(false);
 
-// Следим за изменениями ввода и передаем наверх
-watch(searchQuery, (newValue) => {
-  emit("update:modelValue", newValue);
-  emit("search", newValue);
-});
+function setFocus(focused: boolean) {
+  isFocused.value = focused;
+  emit("focusChange", focused);
+}
 </script>
 
 <template>
@@ -55,8 +43,11 @@ watch(searchQuery, (newValue) => {
         type="text"
         placeholder="Поиск..."
         class="search-input bg-transparent border-none outline-none w-full text-sm pr-2 py-2"
-        @focus="isFocused = true"
-        @blur="isFocused = false"
+        aria-label="Найти чат"
+        @focus="setFocus(true)"
+        @blur="setFocus(false)"
+        @keydown.enter.prevent="emit('submit')"
+        @keydown.esc.stop="searchQuery = ''; ($event.target as HTMLInputElement).blur()"
       />
 
       <!-- Бейдж глобального поиска Ctrl+K -->

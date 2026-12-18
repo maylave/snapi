@@ -4,7 +4,7 @@
 <script setup lang="ts">
 import PeerIndicator from "../layout/PeerIndicator.vue";
 import { ref, computed, onBeforeUnmount, watch } from "vue";
-import { ArrowLeft, Search, X } from "lucide-vue-next";
+import { ArrowLeft, ScanSearch, Search, X } from "lucide-vue-next";
 
 import { useAppStore } from "@/stores/appLayout";
 import { useNodeStore } from "@/stores/node";
@@ -274,6 +274,12 @@ const iconClass = `
         </span>
 
       </h3>
+
+      <button v-if="mobile && !drawerOpen" type="button" :class="[glassClass, hoverClass]"
+        class="size-10 shrink-0 justify-center" aria-label="Глобальный поиск" title="Глобальный поиск"
+        @click="modalStore.open('global-search')">
+        <ScanSearch :size="19" :class="iconClass" aria-hidden="true" />
+      </button>
 
       <!-- SEARCH -->
       <div class="relative min-w-0 shrink-0" @focusin="isSearchFocused = true" @focusout="handleSearchFocusOut">

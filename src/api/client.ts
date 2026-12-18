@@ -33,8 +33,15 @@ class ApiClient {
     this.initPortAndConnect();
   }
 
-  async initPortAndConnect() {
+  async initPortAndConnect(forceReconnect = false) {
+    const previousUrl = this.url;
     await this.detectPort();
+    if (this.ws && (forceReconnect || previousUrl !== this.url)) {
+      const previousSocket = this.ws;
+      this.ws = null;
+      previousSocket.close();
+      this.rejectAll(new Error("Соединение с локальным сервером обновлено"));
+    }
     this.connect();
   }
 
@@ -130,18 +137,20 @@ class ApiClient {
     this.ws = ws;
 
     ws.onopen = () => {
+      if (this.ws !== ws) return;
       this.retry = 0;
       this.status.value = "open";
       this.openListeners.forEach((cb) => cb());
     };
 
-    ws.onmessage = (e) => this.handleMessage(e.data);
+    ws.onmessage = (e) => { if (this.ws === ws) this.handleMessage(e.data); };
 
     ws.onerror = () => {
       ws.close();
     };
 
     ws.onclose = async () => {
+      if (this.ws !== ws) return;
       this.ws = null;
       this.status.value = "closed";
       this.rejectAll(new Error("Соединение с сервером потеряно"));

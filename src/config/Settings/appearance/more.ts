@@ -8,7 +8,22 @@ import UiSteppedSlider from '@/components/ui/UiSteppedSlider.vue'
 import UiHotkeyRecorder from '@/components/ui/UiHotkeyRecorder.vue'
 import UiBackgroundPicker from '@/components/ui/UiBackgroundPicker.vue'
 import { G, color, PERCENT, TAB, stepped, PERCENT_CSS } from '../shared'
+export const contextMenuStyle: SettingDefinition = {
+	id: 'context_menu_style',
+	label: 'Вид контекстного меню',
+	type: 'select',
+	component: UiSelect,
+	defaultValue: 'modern',
+	category: TAB,
+	group: G.menu,
+	options: [
+		{ value: 'modern', label: 'Обновлённое' },
+		{ value: 'classic', label: 'Классическое' },
+	],
+}
+
 export const moreSettings: SettingDefinition[] = [
+	contextMenuStyle,
 	{
 		id: 'chat_background',
 		label: 'Фон приложения',

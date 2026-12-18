@@ -27,7 +27,9 @@ export interface NodeContextMenuPayload {
 
 const props = defineProps<{
   node: AppNode;
-  visibleIds?: ReadonlySet<string>;
+  sortNodes?: (nodes: AppNode[]) => AppNode[];
+  openFolder?: (id: string) => void;
+  opensSeparately?: (id: string) => boolean;
 }>();
 
 const emit = defineEmits<{
@@ -39,9 +41,14 @@ const modal = useModalStore();
 
 const children = computed(() => {
   const nodes = nodeStore.getChildren(props.node.id);
-  return props.visibleIds ? nodes.filter(node => props.visibleIds?.has(node.id)) : nodes;
+  return props.sortNodes?.(nodes) ?? nodes;
 });
-const isCollapsed = computed(() => !!props.node.metaDate.folder?.collapsed && (!props.visibleIds || !children.value.length));
+const drillDown = computed(() => !!props.openFolder && !!props.opensSeparately?.(props.node.id));
+function selectFolder() {
+  if (drillDown.value) props.openFolder?.(props.node.id);
+  else void nodeStore.toggleFolder(props.node.id);
+}
+const isCollapsed = computed(() => !!props.node.metaDate.folder?.collapsed);
 const isActiveChat = computed(
   () => props.node.type === "chat" && nodeStore.activeChatId === props.node.id,
 );
@@ -140,11 +147,13 @@ function finishTouchDrag(event: PointerEvent) {
     clearTouchDrag();
     return;
   }
-  const dropAtRoot = !!target?.closest("[data-drag-root]") && !target.closest("[data-drag-node]");
+  const dropArea = target?.closest<HTMLElement>("[data-drag-root]");
+  const dropAtRoot = !!dropArea && !target?.closest("[data-drag-node]");
+  const destination = folder || (dropAtRoot ? dropArea?.dataset.dragRoot || undefined : undefined);
   const dragged = nodeStore.draggedNodeId === props.node.id;
   clearTouchDrag();
-  if (dragged && (folder || dropAtRoot) && (props.node.parentId || undefined) !== folder) {
-    void nodeStore.moveNode(props.node.id, folder);
+  if (dragged && (folder || dropAtRoot) && (props.node.parentId || undefined) !== destination) {
+    void nodeStore.moveNode(props.node.id, destination);
   }
 }
 onBeforeUnmount(clearTouchDrag);
@@ -207,11 +216,12 @@ const onDrop = async (e: DragEvent) => {
       v-if="node.type === 'folder'"
       :node="node"
       class="group"
-      @click="nodeStore.toggleFolder(node.id)"
+      :drill-down="drillDown"
+      @click="selectFolder"
     >
       <button type="button" class="grid size-11 place-items-center rounded-lg md:hidden"
         :aria-label="'Меню папки ' + node.label" @click.stop="onContextMenu"><Ellipsis :size="18" /></button>
-      <div class="hidden items-center gap-1 md:flex" @click.stop>
+      <div v-if="!drillDown" class="hidden items-center gap-1 md:flex" @click.stop>
         <button
           type="button"
           title="Создать чат в папке"
@@ -280,7 +290,7 @@ const onDrop = async (e: DragEvent) => {
     <!-- Вложенные дочерние элементы -->
     <Transition name="folder-collapse">
       <div
-        v-if="node.type === 'folder' && !isCollapsed"
+        v-if="node.type === 'folder' && !drillDown && !isCollapsed"
         class="pl-3.5 ml-2.5 border-l border-white/10 mt-0.5 space-y-0.5 overflow-hidden"
       >
         <!-- Форма создания внутри папки -->
@@ -325,7 +335,9 @@ const onDrop = async (e: DragEvent) => {
             v-for="child in children"
             :key="child.id"
             :node="child"
-            :visible-ids="visibleIds"
+            :sort-nodes="sortNodes"
+            :open-folder="openFolder"
+            :opens-separately="opensSeparately"
             @contextmenu="emit('contextmenu', $event)"
           />
         </TransitionGroup>

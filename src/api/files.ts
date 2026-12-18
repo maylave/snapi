@@ -36,6 +36,9 @@ export async function uploadFile(file: File): Promise<UploadedFile> {
       body: file,
     },
   );
+  if (res.status === 507) {
+    throw new Error("Лимит хранилища Snapi исчерпан. Освободите место или увеличьте лимит.");
+  }
   if (!res.ok) throw new Error(`Не удалось загрузить «${file.name}»`);
   return res.json();
 }

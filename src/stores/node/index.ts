@@ -15,6 +15,26 @@ import { collectNodeIds, isDescendantNode } from './treeUtils'
 export const useNodeStore = defineStore('node', () => {
 	// --- STATE ---
 	const nodes = ref<AppNode[]>(readHistoryCache<AppNode>('nodes'))
+	const unread = ref(new Map(readHistoryCache<[string, string[]]>('unread')))
+	watch(unread, value => writeHistoryCache('unread', [...value]), { deep: true })
+
+	function noteUnread(chatId: string, messageId: string) {
+		if (activeChatId.value === chatId) return
+		const ids = unread.value.get(chatId) ?? []
+		if (!ids.includes(messageId)) unread.value.set(chatId, [...ids, messageId])
+	}
+
+	function clearDeletedUnread(messageId: string) {
+		for (const [chatId, ids] of unread.value) {
+			if (!ids.includes(messageId)) continue
+			if (ids.length === 1) unread.value.delete(chatId)
+			else unread.value.set(chatId, ids.filter(id => id !== messageId))
+			break
+		}
+	}
+
+	const unreadCount = (chatId: string) => unread.value.get(chatId)?.length ?? 0
+
 	const activeChatId = ref<string>('')
 	let restoreChatId = useSettingsStore().get(restoreLastChat) ? localStorage.getItem(profileStorageKey("snapi.lastChat")) : null
 	if (restoreChatId && nodes.value.some(node => node.id === restoreChatId && node.type === 'chat')) {
@@ -117,6 +137,7 @@ export const useNodeStore = defineStore('node', () => {
 	const selectChat = async (chatId: string) => {
 		restoreChatId = null
 		activeChatId.value = chatId
+		unread.value.delete(chatId)
 		if (chatId) localStorage.setItem(profileStorageKey("snapi.lastChat"), chatId)
 		else localStorage.removeItem(profileStorageKey("snapi.lastChat"))
 		chatSelection.value++
@@ -285,6 +306,10 @@ export const useNodeStore = defineStore('node', () => {
 		chatSelection,
 		draggedNodeId,
 		getChildren,
+		noteUnread,
+		clearDeletedUnread,
+		unreadCount,
+		clearUnread: () => unread.value.clear(),
 		fetchNodes,
 		toggleFolder,
 		selectChat,

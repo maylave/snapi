@@ -6,11 +6,15 @@ export type HotkeyAction =
   | "toggle_editor_quick"
   | "close_modal"
   | "new_message"
+  | "create_chat"
+  | "create_folder"
   | "search"
   | "toggle_search"
   | "toggle_search_quick"
   | "network_search"
   | "chat_attachments";
+
+export const CREATE_NAVIGATION_NODE = "snapi:create-navigation-node";
 
 export interface HotkeyBinding {
   action: HotkeyAction;
@@ -29,6 +33,8 @@ export const DEVICE_QR_HOTKEYS = [
 
 export const DEFAULT_HOTKEYS: HotkeyBinding[] = [
   ...DEVICE_QR_HOTKEYS,
+  { action: "create_chat", key: "n", ctrl: true, alt: true, label: "Создать чат" },
+  { action: "create_folder", key: "f", ctrl: true, alt: true, label: "Создать папку" },
   { action: "toggle_settings", key: ",", ctrl: true, label: "Открыть настройки" },
   { action: "close_modal", key: "Escape", label: "Закрыть модальное окно" },
   { action: "toggle_search", key: "f", shift: true, label: "Глобальный поиск" },

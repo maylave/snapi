@@ -441,9 +441,10 @@ export const useMessagesStore = defineStore('messages', () => {
 
 		api.on('message:new', async ({ message }) => {
 			await ensureMe().catch(() => {})
-			// const learnedMessage = toMessage(message)
-		// rememberChat(learnedMessage.chatId, learnedMessage.content.map(block => block.type === "text" ? block.text : block.type === "file" ? block.name : "").join(" "))
-			upsert([toMessage(message)])
+			const entry = toMessage(message)
+			const exists = messages.value.some(item => item.id === entry.id)
+			if (!exists && myDeviceId.value && !entry.isOwn) useNodeStore().noteUnread(entry.chatId, entry.id)
+			upsert([entry])
 		})
 
 		api.on('message:edited', ({ messageId, newContent }) => {
@@ -454,7 +455,16 @@ export const useMessagesStore = defineStore('messages', () => {
 			}
 		})
 
+		api.on('storage:messages-cleared', () => {
+			messages.value = []
+			cachedIds.clear()
+			cancelEditMessage()
+			cancelReplyMessage()
+			useNodeStore().clearUnread()
+		})
+
 		api.on('message:deleted', ({ messageId }) => {
+			useNodeStore().clearDeletedUnread(String(messageId))
 			useMessageMarks().remove(String(messageId))
 			messages.value = messages.value.filter(m => m.id !== String(messageId))
 		})
