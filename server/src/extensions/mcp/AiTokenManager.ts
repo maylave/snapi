@@ -71,16 +71,19 @@ export class AiTokenManager {
 			throw new Error('Некорректный срок действия')
 		}
 
-		const id = randomUUID()
-
 		const token = configuredToken ?? `snapi_ai_${randomBytes(32).toString('hex')}`
 
 		if (!/^snapi_ai_[a-f0-9]{64}$/.test(token)) {
 			throw new Error('Invalid MCP token format')
 		}
 
-		const hash = this.hashToken(token)
+		return { token, info: this.registerHash(options, this.hashToken(token)) }
+	}
 
+	registerHash(options: CreateTokenOptions, hash: string): AiTokenInfo {
+		if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid token hash')
+		const id = randomUUID()
+		const { expiresInMs } = options
 		const now = Date.now()
 
 		const record: AiToken = {
@@ -101,10 +104,7 @@ export class AiTokenManager {
 
 		this.tokenIndex.set(hash, id)
 
-		return {
-			token,
-			info: this.toInfo(record)
-		}
+		return this.toInfo(record)
 	}
 
 	// ==========================================

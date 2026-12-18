@@ -29,6 +29,7 @@ import { db, databasePath } from './db/db.js'
 
 import {
 	activeProfileId,
+	dataRoot,
 	assignLegacyName,
 	prepareProfileSwitch,
 	profileState
@@ -757,6 +758,7 @@ export async function startApp() {
 	appServer.addRoute(pluginRoutes)
 
 	const metadata = await loadExtensions({
+		dataRoot,
 		server: appServer,
 		messages: messageController,
 		chats: chatController,

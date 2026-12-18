@@ -79,7 +79,15 @@ export interface HistorySearchHit {
   deviceId?: string;
 }
 
+export interface McpStatus {
+  enabled: boolean;
+  hasToken: boolean;
+  url: string;
+}
+
 export interface ApiActions {
+  "mcp:status": { req: void; res: McpStatus };
+  "mcp:configure": { req: { enabled: boolean; rotate?: boolean }; res: McpStatus & { token?: string } };
   "history:search": {
     req: {
       term: string; kind: string; scope: "local" | "network" | "both";

@@ -5,7 +5,7 @@ import path from 'node:path'
 import { WebSocketServer, WebSocket, type RawData } from 'ws'
 
 
-type ApiHandler = (data: any, ws: WebSocket) => Promise<any>
+type ApiHandler = (data: any, ws: WebSocket, origin: string | undefined, address: string | undefined) => Promise<any>
 
 /**
  * HTTP-маршрут.
@@ -59,6 +59,10 @@ export class WsServerManager {
 	/**
 	 * Сохранение конфигурации сервера.
 	 */
+	refreshPortConfig(metadata: Record<string, unknown>) {
+		if (this.httpServer) this.savePortConfig(this.activePort, metadata)
+	}
+
 	private savePortConfig(port: number, metadata: Record<string, unknown>) {
 		const payload = JSON.stringify(
 			{
@@ -256,7 +260,7 @@ export class WsServerManager {
 					})
 
 					// Подключение клиента
-					this.wss.on('connection', (ws: WebSocket) => {
+					this.wss.on('connection', (ws: WebSocket, request) => {
 						this.clients.add(ws)
 
 						// Получение запроса
@@ -286,7 +290,7 @@ export class WsServerManager {
 								}
 
 								// Выполнение обработчика
-								const result = await handler(data, ws)
+								const result = await handler(data, ws, request.headers.origin, request.socket.remoteAddress)
 
 								// Отправка результата
 								if (ws.readyState === WebSocket.OPEN) {

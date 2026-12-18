@@ -1,3 +1,7 @@
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -71,20 +75,46 @@ test('MCP workspace and restricted chat access', async t => {
 	assert.equal((await client.listTools()).tools.length, 1)
 })
 
-test('optional MCP installation', async () => {
-	const routes = []
+test('MCP settings control access and survive restarts', async t => {
+	const dataRoot = mkdtempSync(join(tmpdir(), 'snapi-mcp-'))
+	const handlers = new Map()
+	let route
 	const context = {
+		dataRoot,
 		profiles: () => ({ activeId: null }),
 		server: {
-			addRoute: route => routes.push(route),
+			addRoute(value) { route = value },
+			register(name, fn) { handlers.set(name, fn) },
+			refreshPortConfig() {},
 			notify() {},
 			getActivePort: () => 3000
 		}
 	}
+	const server = createServer(async (req, res) => {
+		if (!await route(req, res, new URL(req.url, 'http://localhost'))) res.writeHead(404).end()
+	})
+	server.listen(0, '127.0.0.1')
+	await once(server, 'listening')
+	t.after(() => server.close())
+	const url = 'http://127.0.0.1:' + server.address().port + '/mcp'
+	const probe = async token => (await fetch(url, { headers: { Authorization: 'Bearer ' + token } })).status
+	const configure = data => handlers.get('mcp:configure')(data, {}, 'tauri://localhost', '127.0.0.1')
+	for (const env of [{}, { SNAPI_AI_DEV: '1' }, { SNAPI_MCP_TOKEN: 'invalid' }]) {
+		assert.equal((await loadExtensions(context, env)).ai.enabled, false)
+	}
+	await assert.rejects(handlers.get('mcp:configure')({ enabled: true }, {}, undefined, '127.0.0.1'))
+	const first = await configure({ enabled: true })
+	assert.equal(await probe(first.token), 405)
+	assert.ok(!readFileSync(join(dataRoot, 'mcp.json'), 'utf8').includes(first.token))
+	assert.equal((await handlers.get('mcp:status')()).token, undefined)
+	const next = await configure({ enabled: true, rotate: true })
+	assert.equal(await probe(first.token), 401)
+	assert.equal(await probe(next.token), 405)
+	await configure({ enabled: false })
+	assert.equal(await probe(next.token), 404)
 	await loadExtensions(context, {})
-	await loadExtensions(context, { SNAPI_AI_DEV: '1' })
-	await loadExtensions(context, { SNAPI_MCP_TOKEN: 'invalid' })
-	assert.equal(routes.length, 0)
-	await loadExtensions(context, { SNAPI_MCP_TOKEN: 'snapi_ai_' + randomBytes(32).toString('hex') })
-	assert.equal(routes.length, 1)
+	assert.equal(await probe(next.token), 404)
+	await configure({ enabled: true })
+	await loadExtensions(context, {})
+	assert.equal(await probe(next.token), 405)
 })

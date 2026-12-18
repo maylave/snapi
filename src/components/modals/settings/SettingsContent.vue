@@ -15,6 +15,7 @@ import DictionaryManager from "./DictionaryManager.vue";
 import { SETTINGS_DEFINITIONS } from "@/config/settingsDefinitions";
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingDefinition } from "@/types/settings";
+import McpSettings from "./McpSettings.vue";
 import StorageSettings from "./StorageSettings.vue";
 import AboutApp from "./AboutApp.vue";
 
@@ -85,8 +86,13 @@ const sections = computed<Section[]>(() => {
   return result;
 });
 
+const showMcp = computed(() => isSearching.value
+  ? ["mcp", "токен доступа", "подключение mcp"].some(text => text.includes(normalizedQuery.value))
+  : props.activeTab === "mcp",
+);
+
 const foundCount = computed(() =>
-  sections.value.reduce((sum, s) => sum + s.items.length, 0),
+  sections.value.reduce((sum, s) => sum + s.items.length, Number(showMcp.value)),
 );
 
 /* ---------- сброс всего (с подтверждением) ---------- */
@@ -193,7 +199,7 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
 
     <!-- Пустое состояние -->
     <div
-      v-if="sections.length === 0 && props.activeTab !== 'storage' && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
+      v-if="sections.length === 0 && !showMcp && props.activeTab !== 'storage' && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
       class="flex h-60 flex-col items-center justify-center opacity-40"
     >
       <p class="text-sm">
@@ -213,11 +219,12 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
       <DictionaryManager />
     </div>
 
+    <McpSettings v-if="showMcp" />
     <StorageSettings v-if="!isSearching && props.activeTab === 'storage'" />
     <AboutApp v-if="!isSearching && props.activeTab === 'about'" />
 
     <!-- Сброс всех настроек -->
-    <div class="mt-10 flex justify-end">
+    <div v-if="!showMcp" class="mt-10 flex justify-end">
       <button
         type="button"
         class="rounded-(--radius-default) px-3 py-2 text-sm transition-colors"

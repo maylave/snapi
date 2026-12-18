@@ -7,7 +7,7 @@ import { registerAiHandlers } from './aiHandlers.js'
 import { createMcpRoute } from './McpRoute.js'
 import type { AiPermission } from './types.js'
 
-export function installMcp(context: ExtensionContext, token?: string) {
+export function createMcp(context: ExtensionContext, hash?: string) {
 	const { server, messages, chats, profiles, switchProfile, listNodes } = context
 	const registry = new AiToolRegistry()
 	const gateway = new AiGateway(registry, {
@@ -21,21 +21,24 @@ export function installMcp(context: ExtensionContext, token?: string) {
 
 	if (profiles().activeId) {
 		permissions.push('chats.read', 'notes.read', 'notes.create')
-		if (token) permissions.push('folders.read', 'chats.create')
+		if (hash) permissions.push('folders.read', 'chats.create')
 	}
-	if (token) permissions.push('profiles.read', 'profiles.manage')
+	if (hash) permissions.push('profiles.read', 'profiles.manage')
 
 	gateway.registerAgent({
 		id: agentId,
 		name: 'Local AI Agent',
 		permissions,
-		allChats: !!token,
+		allChats: !!hash,
 		allowedChatIds: ['hello']
 	})
 
-	const credentials = token
-		? tokens.createToken({ agentId, name: 'Local MCP' }, token)
-		: tokens.createToken({ agentId, name: 'Local development', expiresInMs: 86400000 })
+	if (hash) {
+		tokens.registerHash({ agentId, name: 'Local MCP' }, hash)
+	} else {
+		const { token } = tokens.createToken({ agentId, name: 'Local development', expiresInMs: 86400000 })
+		console.log('[AI] Development token (do not share):', token)
+	}
 
 	const provider = new SnapiAiDataProvider(messages, () => listNodes('chat'))
 	registerAiHandlers(registry, gateway, provider, {
@@ -45,11 +48,8 @@ export function installMcp(context: ExtensionContext, token?: string) {
 		switchProfile
 	}, (event, data) => server.notify(event, data))
 
-	server.addRoute(createMcpRoute(gateway, tokens))
-	if (!token) console.log('[AI] Development token (do not share):', credentials.token)
-	server.notify('ai:status', {
-		...gateway.getStatus(),
-		tokens: tokens.getStatus(),
-		endpoint: 'http://127.0.0.1:' + server.getActivePort() + '/mcp'
-	})
+	return {
+		route: createMcpRoute(gateway, tokens),
+		close: () => gateway.setEnabled(false)
+	}
 }
