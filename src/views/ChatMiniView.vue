@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { MessageSquare, Minus } from "lucide-vue-next"
 import { getCurrentWindow } from "@tauri-apps/api/window"
+import QuickChatPicker from "@/components/ChatHome/chat-list/QuickChatPicker.vue"
 import ChatView from "@/components/ChatHome/layout/ChatView.vue"
 import ModalHost from "@/components/ui/ModalHost.vue"
 import ContexMenu from "@/components/ui/ContexMenu.vue"
@@ -79,13 +80,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex h-dvh flex-col overflow-hidden rounded-[10px] border border-(--menu-border) bg-(--color-surface-container) text-on-surface">
+  <main class="relative flex h-dvh flex-col overflow-hidden rounded-[10px] border border-(--menu-border) bg-(--color-surface-container) text-on-surface">
     <header data-tauri-drag-region class="flex h-8 shrink-0 cursor-move items-center gap-1 border-b border-(--menu-border) px-2 text-xs">
-      <select v-if="ready" aria-label="Выбрать чат" class="min-w-0 max-w-[65%] cursor-pointer truncate bg-transparent font-semibold"
-        :value="nodes.activeChatId" @change="nodes.selectChat(($event.target as HTMLSelectElement).value)">
-        <option value="">✦ Новый чат</option>
-        <option v-for="chat in chats" :key="chat.id" :value="chat.id">{{ chat.label }}</option>
-      </select>
+      <QuickChatPicker v-if="ready" />
       <button class="ml-auto grid size-6 cursor-pointer place-items-center rounded-full text-on-surface-variant hover:bg-(--menu-hover)" title="Скрыть (Esc)" aria-label="Скрыть" @click="mini.hide()">
         <Minus :size="14" />
       </button>
@@ -109,10 +106,3 @@ onBeforeUnmount(() => {
     <p v-else class="m-auto text-sm">Загрузка чатов…</p>
   </main>
 </template>
-
-<style scoped>
-option {
-  background: var(--color-surface-container);
-  color: var(--color-on-surface);
-}
-</style>
