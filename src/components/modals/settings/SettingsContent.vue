@@ -15,6 +15,7 @@ import DictionaryManager from "./DictionaryManager.vue";
 import { SETTINGS_DEFINITIONS } from "@/config/settingsDefinitions";
 import { useSettingsStore } from "@/stores/settings";
 import type { SettingDefinition } from "@/types/settings";
+import { mcpSettings } from "@/config/Settings/mcp";
 import McpSettings from "./McpSettings.vue";
 import StorageSettings from "./StorageSettings.vue";
 import AboutApp from "./AboutApp.vue";
@@ -47,7 +48,7 @@ const query = defineModel<string>("query", { default: "" });
 const normalizedQuery = computed(() => query.value.trim().toLowerCase());
 const isSearching = computed(() => normalizedQuery.value.length > 0);
 
-const matches = (s: SettingDefinition) =>
+const matches = (s: Pick<SettingDefinition, "label" | "description" | "group">) =>
   [s.label, s.description, s.group].some((t) =>
     t?.toLowerCase().includes(normalizedQuery.value),
   );
@@ -86,13 +87,13 @@ const sections = computed<Section[]>(() => {
   return result;
 });
 
-const showMcp = computed(() => isSearching.value
-  ? ["mcp", "токен доступа", "подключение mcp"].some(text => text.includes(normalizedQuery.value))
-  : props.activeTab === "mcp",
+const mcpItems = computed(() => isSearching.value
+  ? mcpSettings.filter(item => matches(item) || (item.id === 'token' && matches(mcpSettings[0])))
+  : props.activeTab === "mcp" ? mcpSettings : [],
 );
 
 const foundCount = computed(() =>
-  sections.value.reduce((sum, s) => sum + s.items.length, Number(showMcp.value)),
+  sections.value.reduce((sum, s) => sum + s.items.length, mcpItems.value.length),
 );
 
 /* ---------- сброс всего (с подтверждением) ---------- */
@@ -199,7 +200,7 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
 
     <!-- Пустое состояние -->
     <div
-      v-if="sections.length === 0 && !showMcp && props.activeTab !== 'storage' && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
+      v-if="sections.length === 0 && !mcpItems.length && props.activeTab !== 'storage' && props.activeTab !== 'developer' && props.activeTab !== 'about' && props.activeTab !== 'dictionary' && props.activeTab !== 'plugins'"
       class="flex h-60 flex-col items-center justify-center opacity-40"
     >
       <p class="text-sm">
@@ -219,12 +220,12 @@ onBeforeUnmount(() => clearTimeout(confirmTimer));
       <DictionaryManager />
     </div>
 
-    <McpSettings v-if="showMcp" />
+    <McpSettings v-if="mcpItems.length" :items="mcpItems" />
     <StorageSettings v-if="!isSearching && props.activeTab === 'storage'" />
     <AboutApp v-if="!isSearching && props.activeTab === 'about'" />
 
     <!-- Сброс всех настроек -->
-    <div v-if="!showMcp" class="mt-10 flex justify-end">
+    <div v-if="!mcpItems.length" class="mt-10 flex justify-end">
       <button
         type="button"
         class="rounded-(--radius-default) px-3 py-2 text-sm transition-colors"

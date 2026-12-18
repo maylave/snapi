@@ -8,7 +8,6 @@ import {useModalStore} from "@/stores/appModal";
 import {SnapiQR} from "@/utils/snapiQr";
 import {api} from "@/api/client";
 import type {ApiActions,DeviceInfo} from "@/api/protocol";
-import SnapiUsbDevice from "./SnapiUsbDevice.vue";
 import UiButton from "@/components/ui/UiButton.vue";
 import ConfirmAction from "@/components/ui/ConfirmAction.vue";
 import UiInput from "@/components/ui/UiInput.vue";
@@ -140,12 +139,20 @@ async function forgetDevice(confirmed: boolean) {
   }
 }
 
-const visibleDevices=computed(()=>{
+type VisibleDevice = Pick<DeviceInfo, "deviceId" | "hostname" | "ip" | "port" | "access"> & {
+  status: DeviceInfo["status"] | "discovered";
+  connected?: boolean;
+  transferring?: boolean;
+  ipAddress?: string;
+  username?: string;
+};
+
+const visibleDevices = computed<VisibleDevice[]>(() => {
   const seen=new Map(nearby.value.map(device=>[device.deviceId,device]));
   return [
     ...devices.value.map(device=>({...seen.get(device.deviceId),...device})),
     ...nearby.value.filter(device=>!devices.value.some(known=>known.deviceId===device.deviceId))
-      .map(device=>({...device,status:"discovered"})),
+      .map(device=>({...device,status:"discovered" as const})),
   ];
 });
 const nodeStore = useNodeStore();
@@ -157,7 +164,7 @@ const accessMinutes = ref(0);
 const savingAccess = ref(false);
 const accessStatus = ref("");
 
-function editAccess(device: DeviceInfo) {
+function editAccess(device: VisibleDevice) {
   accessDevice.value = device.deviceId;
   accessMode.value = device.access?.mode ?? "none";
   accessChat.value = device.access?.chatId ?? "";
@@ -240,7 +247,7 @@ async function syncNow() {
     syncing.value = false;
   }
 }
-function chooseRelationship(device: DeviceInfo) {
+function chooseRelationship(device: VisibleDevice) {
   modal.open("peer-relationship", {
     deviceId: device.deviceId,
     name: device.hostname || "Устройство " + device.deviceId.slice(-6),
@@ -482,7 +489,6 @@ onUnmounted(()=>{cancelRestartWait?.();closeCamera();refreshId++;clearInterval(t
 
 <template>
   <div class="w-full min-w-0 space-y-3 text-sm text-on-surface" :class="{ 'developer-settings': diagnostics }">
-    <SnapiUsbDevice v-if="!diagnostics && isTauri()" @connect-pc="connect('192.168.77.2', $event)" />
     <section v-if="!diagnostics" class="space-y-3 rounded-xl border border-(--menu-border) bg-(--color-surface-container) p-4">
       <h3 class="font-semibold">Подключить устройство</h3>
       <div class="flex flex-wrap gap-2">

@@ -3,6 +3,7 @@
 defineProps<{
   label: string;
   description?: string;
+  wrap?: boolean;
 }>();
 </script>
 
@@ -24,7 +25,8 @@ defineProps<{
       </h3>
       <p
         v-if="description"
-        class="text-xs mt-1 opacity-60 truncate"
+        class="text-xs mt-1 opacity-60"
+        :class="wrap ? 'whitespace-normal' : 'truncate'"
         style="color: var(--color-on-surface-variant)"
       >
         {{ description }}
