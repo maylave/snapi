@@ -1,7 +1,7 @@
 <!-- src/components/modals/chat/imageModal.vue -->
 <script setup lang="ts">
 import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
-import { attachmentDownloadUrl, attachmentFileName } from "@/api/files";
+import AttachmentDownload from "@/components/ui/AttachmentDownload.vue";
 import { ref, computed, watch, onMounted, onBeforeUnmount } from "vue";
 import {
   X,
@@ -10,7 +10,6 @@ import {
   RotateCw,
   RotateCcw,
   Maximize2,
-  Download,
   ExternalLink,
   ChevronLeft,
   ChevronRight,
@@ -267,24 +266,6 @@ const goTo = (idx: number) => {
 };
 
 // --- Скачивание и открытие ---
-const downloadCurrent = async () => {
-  const url = currentItem.value.url;
-  if (!url) return;
-  const a = document.createElement("a");
-  a.href = attachmentDownloadUrl(url);
-  let name = currentItem.value.title || "Вложение";
-  try {
-    const response = await fetch(a.href, { method: "HEAD" });
-    if (response.ok) name = attachmentFileName(response, name);
-  } catch {
-    // The browser can still handle an external download.
-  }
-  a.download = name;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-};
-
 const openInNewTab = () => {
   const url = currentItem.value.url;
   if (url) window.open(url, "_blank");
@@ -404,15 +385,8 @@ onBeforeUnmount(() => {
           <div class="w-px h-5 bg-white/10 mx-0.5 hidden sm:block"></div>
         </template>
 
-        <!-- Скачать -->
-        <button
-          type="button"
-          @click="downloadCurrent"
-          class="size-11 sm:size-9 rounded-xl flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 transition-all"
-          title="Скачать файл"
-        >
-          <Download class="w-4 h-4" />
-        </button>
+        <AttachmentDownload :url="currentItem.url" :name="currentItem.title || 'Вложение'"
+          class="size-11 sm:size-9 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-all" />
 
         <!-- Открыть в новой вкладке -->
         <button

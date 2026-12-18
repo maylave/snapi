@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from "vue";
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, File, Image, Music2, Play, X } from "lucide-vue-next";
+import { ArrowLeft, ChevronLeft, ChevronRight, File, Image, Music2, Play, X } from "lucide-vue-next";
 import DesktopNavigation from "@/components/ChatHome/layout/DesktopNavigation.vue";
 import { api } from "@/api/client";
-import { attachmentDownloadUrl, fileUrl } from "@/api/files";
+import AttachmentDownload from "@/components/ui/AttachmentDownload.vue";
+import { fileUrl } from "@/api/files";
 import type { StorageCategory, StorageEntry } from "@/api/protocol";
 
 type GalleryCategory = Exclude<StorageCategory, "messages">;
@@ -144,9 +145,7 @@ onMounted(() => void load());
         </div>
         <footer>
           <button type="button" :disabled="selectedIndex <= 0" aria-label="Предыдущий файл" @click="movePreview(-1)"><ChevronLeft :size="20" /></button>
-          <a :href="attachmentDownloadUrl(fileUrl(selected.id))" :download="selected.label">
-            <Download :size="17" aria-hidden="true" />Скачать
-          </a>
+          <AttachmentDownload class="gallery-download" :url="fileUrl(selected.id)" :name="selected.label" show-label />
           <button type="button" :disabled="selectedIndex >= items.length - 1" aria-label="Следующий файл" @click="movePreview(1)"><ChevronRight :size="20" /></button>
         </footer>
       </template>
@@ -167,7 +166,8 @@ onMounted(() => void load());
 .gallery-header h1 { font-size: clamp(1.3rem, 3vw, 1.8rem); font-weight: 650; }
 .gallery-back, .gallery-dialog button { display: grid; width: 40px; height: 40px; place-items: center; border-radius: .65rem; }
 .gallery-tabs { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: 1rem; }
-.gallery-tabs button, .gallery-more, .gallery-dialog a {
+.gallery-tabs button, .gallery-more, .gallery-dialog .gallery-download {
+  width: auto;
   display: inline-flex; align-items: center; gap: .4rem; min-height: 40px;
   padding: .35rem .7rem; border: 1px solid var(--menu-border); border-radius: .7rem;
   background: var(--color-surface-container);

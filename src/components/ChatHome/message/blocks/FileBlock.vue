@@ -4,8 +4,8 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount, watch } from "vue";
 import LoadingSkeleton from "@/components/ui/LoadingSkeleton.vue";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { useDownload } from "@/composables/useDownload";
+import { isTauri } from "@tauri-apps/api/core";
 
 import {
   FileText,
@@ -64,7 +64,7 @@ async function openFile() {
   const { fileId, url, name } = props.block;
   const openViewer = viewer.value;
   const onSaveText = props.onSaveText;
-  if (!openViewer) return downloadFile();
+  if (!openViewer) return saved.value ? reveal() : downloadFile();
   if (!url || previewing.value) return;
 
   const request = new AbortController();
@@ -104,18 +104,10 @@ type DownloadState =
 
 const state = ref<DownloadState>("idle");
 const downloadError = ref("");
-const savedPath = ref("");
-const revealError = ref("");
-watch(() => props.block.url, () => { savedPath.value = ""; revealError.value = ""; });
-
-async function revealDownload() {
-  revealError.value = "";
-  try {
-    await revealItemInDir(savedPath.value);
-  } catch {
-    revealError.value = "Не удалось открыть папку. Проверьте, где находится скачанный файл.";
-  }
-}
+const source = computed(() => props.block.fileId ? fileUrl(props.block.fileId) : props.block.url);
+const { saved, error: revealError, label, reveal, save } = useDownload(() => source.value);
+const actionLabel = computed(() => isDownloading.value ? "Отменить скачивание"
+  : saved.value ? label : state.value === "error" ? "Повторить скачивание" : "Скачать файл");
 
 const progress = ref(0);
 const receivedBytes = ref(0);
@@ -174,7 +166,7 @@ const statusText = computed(() => {
         : `Получено ${formatBytes(receivedBytes.value)}`;
 
     case "success":
-      return "Файл получен";
+      return saved.value ? label : "Файл получен";
     case "queued":
       return "Запрос на скачивание передан Android";
     case "canceled":
@@ -184,6 +176,7 @@ const statusText = computed(() => {
       return downloadError.value || "Ошибка скачивания";
 
     default:
+      if (saved.value) return label;
       return [viewer.value?.label.toUpperCase(), props.block.size].filter(Boolean).join(" · ") || "Файл";
   }
 });
@@ -306,37 +299,8 @@ const downloadFile = async (): Promise<void> => {
     });
 
     const name = attachmentFileName(response, props.block.name);
-    if (isTauri()) {
-      const { directory } = await api.request("attachment:folder:get").catch(() => ({ directory: "" }));
-      currentController.signal.throwIfAborted();
-      const header = JSON.stringify({ name, directory }) + "\n";
-      const payload = await new Blob([header, blob]).arrayBuffer();
-      currentController.signal.throwIfAborted();
-      savedPath.value = await invoke<string>("save_desktop_download", payload);
-      progress.value = 100;
-      state.value = "success";
-      resetTimer = setTimeout(resetState, 3000);
-      return;
-    }
-
-    const blobUrl = URL.createObjectURL(blob);
-
-    const link = document.createElement("a");
-
-    link.href = blobUrl;
-    link.download = name;
-
-    document.body.appendChild(link);
-
-    link.click();
-    link.remove();
-
-    setTimeout(() => {
-      URL.revokeObjectURL(blobUrl);
-    }, 60_000);
-
-    // Успешное завершение
-
+    await save(blob, name, currentController.signal);
+    if (currentController.signal.aborted) return;
     progress.value = 100;
     state.value = "success";
 
@@ -379,6 +343,13 @@ const cancelDownload = (): void => {
 // CLEANUP
 // ========================================
 
+watch(source, () => {
+  cancelDownload();
+  previewController?.abort();
+  previewError.value = "";
+  if (resetTimer) clearTimeout(resetTimer);
+});
+
 onBeforeUnmount(() => {
   previewController?.abort();
 
@@ -408,7 +379,7 @@ onBeforeUnmount(() => {
     <button
       type="button"
       :disabled="!block.url || isDownloading || previewing"
-      :aria-label="viewer ? `Открыть ${block.name}` : `Скачать ${block.name}`"
+      :aria-label="viewer ? `Открыть ${block.name}` : saved ? label : `Скачать ${block.name}`"
       class="
         flex size-10 shrink-0
         items-center justify-center
@@ -475,7 +446,7 @@ onBeforeUnmount(() => {
             state === 'error'
         }"
       >
-        {{ previewing ? 'Открываем файл…' : previewError || statusText }}
+        {{ previewing ? 'Открываем файл…' : revealError || previewError || statusText }}
       </span>
 
     </button>
@@ -485,6 +456,7 @@ onBeforeUnmount(() => {
     <button
       type="button"
       :disabled="!block.url"
+      :title="actionLabel"
       class="
         relative
         flex size-10 shrink-0
@@ -498,16 +470,8 @@ onBeforeUnmount(() => {
         disabled:opacity-40
         motion-reduce:transition-none
       "
-      :aria-label="
-        isDownloading
-          ? 'Отменить скачивание'
-          : state === 'error' ? 'Повторить скачивание' : 'Скачать файл'
-      "
-      @click.stop="
-        isDownloading
-          ? cancelDownload()
-          : downloadFile()
-      "
+      :aria-label="actionLabel"
+      @click.stop="isDownloading ? cancelDownload() : saved ? reveal() : downloadFile()"
     >
 
       <Transition
@@ -520,10 +484,9 @@ onBeforeUnmount(() => {
         leave-to-class="opacity-0 scale-50"
       >
 
-        <!-- IDLE -->
-
+        <FolderOpen v-if="saved && !isDownloading" key="folder" :size="19" class="text-sky-400" />
         <Download
-          v-if="state === 'idle' || state === 'canceled'"
+          v-else-if="state === 'idle' || state === 'canceled'"
           key="idle"
           class="
             size-[18px]
@@ -645,13 +608,6 @@ onBeforeUnmount(() => {
       </Transition>
 
     </button>
-
-    <button v-if="savedPath && !isDownloading" type="button" aria-label="Открыть папку" title="Открыть папку"
-      class="grid size-9 shrink-0 place-items-center rounded-lg text-on-surface-variant hover:bg-white/10"
-      @click.stop="revealDownload">
-      <FolderOpen :size="18" aria-hidden="true" />
-    </button>
-    <p v-if="revealError" role="alert" class="text-xs text-error">{{ revealError }}</p>
 
     <!-- BOTTOM PROGRESS BAR -->
 

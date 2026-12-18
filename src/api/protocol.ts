@@ -162,6 +162,7 @@ export interface ApiActions {
   "storage:stats": { req: void; res: StorageSnapshot };
   "storage:limit": { req: { limitBytes: number | null }; res: StorageSnapshot };
   "storage:clear": { req: { category: StorageCategory }; res: StorageSnapshot };
+  "attachment:download": { req: { fileId: string; reveal: boolean }; res: boolean };
   "attachment:folder:get": { req: void; res: { directory: string } };
   "attachment:folder:set": { req: { directory: string }; res: { directory: string } };
   "attachment:failures": { req: void; res: AttachmentFailure[] };

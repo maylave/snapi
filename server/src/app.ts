@@ -54,6 +54,7 @@ import { handleTextPacket, handleBinaryPacket } from './network/handlers.js'
 
 import { appServer } from './api/AppServer.js'
 
+import { registerDownloadLookup } from './api/downloadLookup.js'
 import { attachments, fileRoutes } from './api/fileRoutes.js'
 
 import { pluginRoutes } from './api/pluginRoutes.js'
@@ -752,6 +753,7 @@ export async function startApp() {
 	})
 
 	appServer.addRoute(fileRoutes)
+	registerDownloadLookup(appServer)
 
 	appServer.addRoute(androidNotificationRoute)
 

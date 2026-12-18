@@ -541,6 +541,7 @@ pub fn run() {
             perform_installation,
             launch_installed_app,
             downloads::save_desktop_download,
+            downloads::desktop_download_exists,
             snapi_usb::discover_snapi_usb,
             snapi_usb::send_to_snapi_usb,
             snapi_usb::usb_file_part,

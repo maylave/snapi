@@ -64,3 +64,8 @@ pub async fn save_desktop_download(app: AppHandle, request: Request<'_>) -> Resu
     save_unique(&directory, &safe_name(&metadata.name), &body[end + 1..])
         .map_err(|error| format!("Не удалось сохранить файл: {error}"))
 }
+
+#[tauri::command]
+pub async fn desktop_download_exists(path: PathBuf) -> bool {
+    path.is_absolute() && path.is_file()
+}
