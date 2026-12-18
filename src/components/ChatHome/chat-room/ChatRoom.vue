@@ -14,7 +14,7 @@ import type { HistorySearchHit } from "@/api/protocol";
 import RoomHeader from "./RoomHeader.vue";
 import RoomHistory from "./RoomHistory.vue";
 
-defineProps<{ typingNames: string[] }>();
+defineProps<{ typingNames: string[]; compact?: boolean }>();
 
 const preferences = useSettingsStore();
 const nodes = useNodeStore();
@@ -93,7 +93,7 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
   <div class="relative h-full w-full overflow-hidden bg-transparent">
     <!-- Шапка -->
     <div
-      class="absolute top-4 left-0 right-0 z-20 pointer-events-none flex justify-center px-4"
+      v-if="!compact" class="absolute top-4 left-0 right-0 z-20 pointer-events-none flex justify-center px-4"
     >
       <div
         class="w-full pointer-events-auto transition-all duration-200"
@@ -108,8 +108,8 @@ const headerWidthClass = computed(() => chatSettingsStore.getMaxWidthClass(0));
       ref="scrollArea"
       v-scrolling
       v-stepped-scroll="preferences.values.stepped_scroll === true && !scrollLocked && !searching"
-      class="h-full w-full custom-scrollbar px-4 pb-36 [scrollbar-gutter:stable]"
-      :class="[scrollLocked ? 'overflow-hidden' : 'overflow-y-auto', searching ? 'pt-28' : 'pt-24']"
+      class="h-full w-full custom-scrollbar [scrollbar-gutter:stable]"
+      :class="[scrollLocked ? 'overflow-hidden' : 'overflow-y-auto', compact ? 'px-2 pt-3 pb-16' : ['px-4 pb-36', searching ? 'pt-28' : 'pt-24']]"
       :aria-busy="scrollLocked"
     >
       <div

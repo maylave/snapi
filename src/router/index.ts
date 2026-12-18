@@ -62,6 +62,7 @@ router.beforeEach(to => {
 		return hasVerifiedProfile()
 	}
 
+	if (to.name === 'mini-chat') return { name: 'start' }
 	if (to.meta.requiresAuth && !hasVerifiedProfile()) {
 		return { name: 'start' }
 	}

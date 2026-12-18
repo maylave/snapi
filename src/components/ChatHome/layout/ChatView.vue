@@ -11,6 +11,7 @@ import { useChatTyping } from "@/composables/useChatTyping";
 import { useChatSettingsStore } from "@/stores/chatSettings";
 import type { ChatAttachment } from "@/config/chatInput";
 
+defineProps<{ compact?: boolean }>();
 const text = ref("");
 type Submission = {
   text: string;
@@ -102,17 +103,19 @@ function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
     @dragenter="enterFileDrop" @dragleave="leaveFileDrop"
     @dragover="allowFileDrop" @drop.capture="attachDroppedFiles">
     <div class="relative isolate h-full w-full">
-      <ChatRoom v-if="nodeStore.activeChatId" :typing-names="Array.from(peers.keys(), deviceNames.label)" />
+      <ChatRoom :compact="compact" v-if="nodeStore.activeChatId" :typing-names="Array.from(peers.keys(), deviceNames.label)" />
       <div v-else class="grid h-full place-content-center px-6 text-center text-on-surface">
+        <slot name="empty">
         <h1 class="text-2xl font-semibold">Новый чат</h1>
         <p class="mt-2 text-sm opacity-75">Напишите первое сообщение, чтобы начать переписку.</p>
+        </slot>
       </div>
     </div>
 
     <HistoryBar v-if="nodeStore.activeChatId" class="hidden md:flex" />
 
     <div
-      class="composer absolute bottom-6 left-0 right-0 z-20 pointer-events-none flex justify-center px-4"
+      :class="{ 'compact-composer': compact }" class="composer absolute bottom-6 left-0 right-0 z-20 pointer-events-none flex justify-center px-4"
     >
       <div
         class="w-full pointer-events-auto transition-all duration-200"
@@ -122,7 +125,7 @@ function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
           {{ failed.messageId ? "Не удалось сохранить изменения." : "Не удалось отправить сообщение." }}
           <button type="button" class="underline" @click="submit(failed)">Повторить</button>
         </p>
-        <ChatInput ref="chatInput" :inert="sending" @send="handleSend" @typing="onTyping" v-model="text" />
+        <ChatInput :compact="compact" :placeholder="compact ? 'Введите сообщение' : undefined" ref="chatInput" :inert="sending" @send="handleSend" @typing="onTyping" v-model="text" />
       </div>
     </div>
     <div v-if="dragDepth > 0 && !sending" role="status"
@@ -133,4 +136,5 @@ function handleSend(payload: { text: string; attachments: ChatAttachment[] }) {
 </template>
 <style scoped>
 @media(max-width:767px){.composer{bottom:max(8px,env(safe-area-inset-bottom));padding-inline:8px}.composer :deep(textarea){font-size:16px}}
+.composer.compact-composer { bottom: 6px; padding-inline: 6px; }
 </style>

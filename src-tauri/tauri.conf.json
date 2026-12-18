@@ -41,13 +41,13 @@
 
 			{
 				"label": "mini-chat",
-				"title": "Snapi — Mini Chat",
+				"title": "Snapi — Быстрые заметки",
 				"url": "index.html#/mini-chat",
 				"width": 250,
-				"height": 410,
+				"height": 350,
 				"minWidth": 250,
-				"minHeight": 410,
-				"resizable": false,
+				"minHeight": 350,
+				"resizable": true,
 				"maximizable": false,
 				"minimizable": false,
 				"decorations": false,

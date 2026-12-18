@@ -33,7 +33,7 @@ import LinkPanel from "./panels/LinkPanel.vue";
 import CameraPanel from "./panels/CameraPanel.vue";
 import VoicePanel from "./panels/VoicePanel.vue";
 
-const props = defineProps<{ placeholder?: string }>(); // modelValue убран
+const props = defineProps<{ placeholder?: string; compact?: boolean }>(); // modelValue убран
 const emit = defineEmits<{
   send: [payload: { text: string; attachments: ChatAttachment[] }];
   typing: [hasText: boolean];
@@ -266,7 +266,7 @@ const onPanelConfirm = (payload: any) => {
 
 <template>
   <div
-    class="w-full mx-auto px-4 pb-6 mt-auto shrink-0 flex flex-col justify-end relative"
+    :class="compact ? 'quick-input' : 'px-4 pb-6'" class="w-full mx-auto mt-auto shrink-0 flex flex-col justify-end relative"
     @dragover.prevent="isDraggingOver = true"
     @dragleave.prevent="isDraggingOver = false"
     @drop.prevent="onDrop"
@@ -535,7 +535,7 @@ const onPanelConfirm = (payload: any) => {
         <div class="ci-glow-spin absolute -inset-[150%]"></div>
       </div>
 
-      <div class="relative z-10 flex items-end gap-2.5 px-3 py-3">
+      <div class="relative z-10 flex items-end" :class="compact ? 'gap-1 p-1.5' : 'gap-2.5 px-3 py-3'">
         <button
           ref="plusBtnRef"
           type="button"
@@ -597,7 +597,7 @@ const onPanelConfirm = (payload: any) => {
 
         <button
           type="button"
-          v-if="modal.hasModal('Editor')"
+          v-if="!compact && modal.hasModal('Editor')"
           title="Развернуть в редактор заметок"
           class="mb-0.5 flex-shrink-0 w-9 h-9 flex items-center justify-center rounded-full bg-white/5 text-white/50 hover:bg-white/10 hover:text-white transition-all duration-200"
           @click="modal.toggle('Editor')"
@@ -784,4 +784,26 @@ const onPanelConfirm = (payload: any) => {
   background: rgba(255, 255, 255, 0.15);
   border-radius: 4px;
 }
+.quick-input .ci-root > .flex > button {
+  width: 28px;
+  height: 28px;
+  margin: 0;
+  background: transparent;
+  color: var(--color-accent);
+  box-shadow: none;
+}
+.quick-input .ci-root > .flex > button svg { width: 16px; height: 16px; }
+.quick-input .ci-glass {
+  border-radius: 14px;
+  border: 1px solid var(--menu-border);
+  background: var(--color-surface-container-high);
+}
+.quick-input .ci-glow-wrap { display: none; }
+.quick-input .ci-root textarea.ci-textarea {
+  display: block;
+  font-size: 12px;
+  max-height: 84px;
+  color: var(--color-on-surface);
+}
+.quick-input .ci-textarea::placeholder { color: var(--color-on-surface-variant); }
 </style>

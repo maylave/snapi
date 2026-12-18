@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { watch, onMounted } from "vue";
+import { watch, onBeforeUnmount } from "vue";
 import { RouterView, useRoute } from "vue-router";
 
 import { isTauri } from "@tauri-apps/api/core";
@@ -44,141 +44,50 @@ const windowLabel = isTauri()
 const isMainWindow = windowLabel === "main";
 const isMiniChat = windowLabel === "mini-chat";
 
-// ========================================
-// OPEN MINI CHAT
-// ========================================
+const canOpen = () => !lock.locked && hasVerifiedProfile() && route.meta.requiresAuth
 
-async function openMiniChat() {
-  if (!isTauri() || !isMainWindow) return;
-
-  if (
-    lock.locked ||
-    !hasVerifiedProfile() ||
-    !route.meta.requiresAuth
-  ) return;
-
-  try {
-    const win = await WebviewWindow.getByLabel("mini-chat");
-
-    if (!win) {
-      console.error("Mini-chat window not found");
-      return;
-    }
-
-    const monitor = await currentMonitor();
-
-    if (monitor) {
-      const size = await win.outerSize();
-      const area = monitor.workArea;
-
-      const margin = Math.round(
-        16 * monitor.scaleFactor
-      );
-
-      const x =
-        area.position.x +
-        area.size.width -
-        size.width -
-        margin;
-
-      const y =
-        area.position.y +
-        area.size.height -
-        size.height -
-        margin;
-
-      await win.setPosition(
-        new PhysicalPosition(x, y)
-      );
-    }
-
-    // Повторная проверка перед отображением
-    if (
-      lock.locked ||
-      !hasVerifiedProfile() ||
-      !route.meta.requiresAuth
-    ) return;
-
-    await win.show();
-
-  } catch (error) {
-    console.error("[MiniChat] Open error:", error);
+async function toggleQuickChat() {
+  const main = getCurrentWindow()
+  const mini = await WebviewWindow.getByLabel("mini-chat")
+  if (!mini) return
+  if (await mini.isVisible()) return mini.hide()
+  if (!canOpen()) {
+    await main.unminimize()
+    await main.show()
+    await main.setFocus()
+    return
   }
-}
-
-// ========================================
-// HIDE MINI CHAT
-// ========================================
-
-async function hideMiniChat() {
-  if (!isTauri()) return;
-
-  try {
-    const win = await WebviewWindow.getByLabel("mini-chat");
-
-    if (win) {
-      await win.hide();
-    }
-  } catch (error) {
-    console.error("[MiniChat] Hide error:", error);
+  const monitor = await currentMonitor()
+  if (monitor) {
+    const size = await mini.outerSize()
+    const { position, size: area } = monitor.workArea
+    const margin = Math.round(16 * monitor.scaleFactor)
+    await mini.setPosition(new PhysicalPosition(
+      position.x + Math.max(0, area.width - size.width - margin),
+      position.y + Math.max(0, area.height - size.height - margin)
+    ))
   }
+  if (!canOpen()) return
+  await mini.show()
+  await mini.setFocus()
 }
-
-// ========================================
-// SYNC MINI CHAT
-// ========================================
-
-async function syncMiniChat() {
-  if (
-    lock.locked ||
-    !hasVerifiedProfile() ||
-    !route.meta.requiresAuth
-  ) {
-    await hideMiniChat();
-    return;
-  }
-
-  await openMiniChat();
-}
-
-// ========================================
-// MAIN WINDOW
-// ========================================
 
 if (isMainWindow) {
-  watch(
-    () => lock.locked,
-    (locked) => {
-      if (locked) {
-        modal.close();
-      }
-
-      void syncMiniChat();
-    }
-  );
-
-  watch(
-    () => route.fullPath,
-    () => {
-      void syncMiniChat();
-    }
-  );
-
-  useIdleLock();
-  useDesktopTray();
-  useInterfaceScale();
-  useGlobalHotkeys();
-}
-
-// ========================================
-// MOUNTED
-// ========================================
-
-onMounted(() => {
-  if (isMainWindow && isTauri()) {
-    void syncMiniChat();
+  watch(() => lock.locked, locked => {
+    if (locked) modal.close()
+  })
+  if (isTauri()) {
+    window.addEventListener("snapi-quick-chat", toggleQuickChat)
+    onBeforeUnmount(() => window.removeEventListener("snapi-quick-chat", toggleQuickChat))
+    watch([() => lock.locked, () => route.fullPath], async () => {
+      if (!canOpen()) await (await WebviewWindow.getByLabel("mini-chat"))?.hide()
+    })
   }
-});
+  useIdleLock()
+  useDesktopTray()
+  useInterfaceScale()
+  useGlobalHotkeys()
+}
 </script>
 
 <template>

@@ -839,6 +839,10 @@ export async function startApp() {
 		autoPort: process.env.SNAPI_EMBEDDED_ANDROID !== '1'
 	})
 
+	if (process.platform === 'win32' && process.env.SNAPI_DESKTOP_STARTED !== '1' && process.argv.includes('--desktop-server')) {
+		void import('./desktopCompanion.js').then(({ startDesktop }) => startDesktop())
+	}
+
 	console.log(
 		`[App] Все модули успешно запущены на порту ${appServer.getActivePort()}!`
 	)

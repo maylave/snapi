@@ -12,31 +12,6 @@ use std::process::Command;
 use std::time::Duration;
 use tauri::Manager;
 
-/* Snapi AI quick capture is temporarily disabled.
-#[cfg(any(target_os = "windows", target_os = "linux"))]
-#[tauri::command]
-fn quick_shortcut(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
-    use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
-    if window.label() != "main" { return Ok(()); }
-    let manager = window.global_shortcut();
-    let key = "Ctrl+Shift+Space";
-    if enabled && !manager.is_registered(key) {
-        manager.on_shortcut(key, |app, _, event| {
-            if event.state == ShortcutState::Pressed {
-                if let Some(main) = app.get_webview_window("main") {
-                    let _ = main.unminimize();
-                    let _ = main.show();
-                    let _ = main.set_focus();
-                    let _ = main.eval("window.dispatchEvent(new Event('snapi-quick'))");
-                }
-            }
-        }).map_err(|error| error.to_string())?;
-    } else if !enabled && manager.is_registered(key) {
-        manager.unregister(key).map_err(|error| error.to_string())?;
-    }
-    Ok(())
-}
-*/
 
 
 fn workspace_templates_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -420,6 +395,7 @@ fn ensure_local_backend(app: tauri::AppHandle, incompatible_port: Option<u16>) -
             .and_then(|data| data["workingDirectory"].as_str().map(PathBuf::from))
             .filter(|dir| dir.is_absolute() && dir.is_dir());
         let child = Command::new(&bin)
+            .env("SNAPI_DESKTOP_STARTED", "1")
             .current_dir(saved_dir.as_deref().unwrap_or(default_dir))
             .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
             .spawn()
@@ -520,8 +496,22 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
-    // #[cfg(any(target_os = "windows", target_os = "linux"))]
-    // let builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    #[cfg(any(windows, target_os = "linux"))]
+    let builder = if is_installer || args.iter().any(|arg| matches!(arg.as_str(), "--notification" | "--notify")) {
+        builder
+    } else {
+        builder
+            .plugin(tauri_plugin_single_instance::init(|app, args, _| {
+                if !args.iter().any(|arg| arg == "--background") {
+                    if let Some(main) = app.get_webview_window("main") {
+                        let _ = main.show();
+                        let _ = main.unminimize();
+                        let _ = main.set_focus();
+                    }
+                }
+            }))
+            .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+    };
 
     #[cfg(windows)]
     let builder = builder.on_window_event(desktop_tray::hide_on_close);
@@ -529,8 +519,6 @@ pub fn run() {
     let app = builder
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
-            // #[cfg(any(target_os = "windows", target_os = "linux"))]
-            // quick_shortcut,
             list_workspace_templates,
             workspace_template,
             greet,
@@ -584,6 +572,20 @@ pub fn run() {
                 return Ok(());
             }
 
+            #[cfg(any(windows, target_os = "linux"))]
+            if !is_notification_only {
+                use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+                if let Err(error) = app.global_shortcut().on_shortcut("Ctrl+Shift+Space", |app, _, event| {
+                    if event.state == ShortcutState::Pressed {
+                        if let Some(main) = app.get_webview_window("main") {
+                            let _ = main.eval("window.dispatchEvent(new Event('snapi-quick-chat'))");
+                        }
+                    }
+                }) {
+                    eprintln!("Snapi quick notes: {error}");
+                }
+            }
+
             let handle = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 if let Err(error) = start_local_backend(handle, None).await {
@@ -607,7 +609,7 @@ pub fn run() {
                 if let Err(error) = desktop_tray::install(app) {
                     eprintln!("Snapi tray failed to start: {error}");
                 }
-                println!(">>> Mode: Normal. Showing main window.");
+                if args.iter().any(|arg| arg == "--background") { return Ok(()); }
                 if let Some(main_win) = app.get_webview_window("main") {
                     let _ = main_win.show();
                     let _ = main_win.set_focus();

@@ -66,7 +66,7 @@ patchPeToGui(bundledNodeExe);
 const buildId = `snapi-${Date.now()}`;
 console.log(`Building server.exe with caxa (identifier: ${buildId}, no-include-node)...`);
 execSync(
-  `npx caxa --no-dedupe --no-include-node --identifier "${buildId}" --input "${stage}" --output "${path.join(root, "server.exe")}" -- "{{caxa}}/node_modules/.bin/node" "{{caxa}}/index.cjs"`,
+  `npx caxa --no-dedupe --no-include-node --identifier "${buildId}" --input "${stage}" --output "${path.join(root, "server.exe")}" -- "{{caxa}}/node_modules/.bin/node" "{{caxa}}/index.cjs" "--desktop-server"`,
   { stdio: "inherit", cwd: root }
 );
 
@@ -95,7 +95,7 @@ if (fs.existsSync(path.dirname(releaseTarget))) {
 console.log("Testing server.exe execution...");
 const res = execSync(`node -e "
 const cp = require('child_process');
-const p = cp.spawn('${path.join(root, "server.exe").replace(/\\/g, "/")}', [], { stdio: 'ignore' });
+const p = cp.spawn('${path.join(root, "server.exe").replace(/\\/g, "/")}', [], { stdio: 'ignore', env: { ...process.env, SNAPI_DESKTOP_STARTED: '1' } });
 setTimeout(() => {
   try {
     process.kill(p.pid, 0);

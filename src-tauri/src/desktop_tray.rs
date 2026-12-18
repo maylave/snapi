@@ -67,7 +67,7 @@ pub fn install(app: &mut App) -> tauri::Result<()> {
 }
 
 pub fn hide_on_close(window: &tauri::Window, event: &WindowEvent) {
-    if window.label() == "main" && window.try_state::<TrayNotifications>().is_some() {
+    if window.label() == "mini-chat" || (window.label() == "main" && window.try_state::<TrayNotifications>().is_some()) {
         if let WindowEvent::CloseRequested { api, .. } = event {
             if window.hide().is_ok() {
                 api.prevent_close();
