@@ -46,8 +46,9 @@ export function useDownload(source: () => string) {
         : !!fileId.value && await api.request("attachment:download", { fileId: fileId.value, reveal });
       if (current !== revision) return;
       saved.value = exists;
+      if (exists) error.value = "";
       if (!exists) {
-        if (desktop) remember(key.value, "");
+        if (desktop || reveal) remember(key.value, "");
         if (reveal) error.value = "Файл перемещён или удалён. Скачайте его снова.";
       } else if (reveal && desktop) {
         await revealItemInDir(value);
@@ -104,9 +105,9 @@ export function useDownload(source: () => string) {
     setTimeout(() => URL.revokeObjectURL(link.href), 60000);
     if (!mobile && fileId.value) {
       remember(target, "pending");
-      for (const delay of [800, 2500, 8000]) {
+      for (const delay of [800, 2500, 8000, 15000, 30000]) {
         setTimeout(() => {
-          if (!disposed && key.value === target && !saved.value) void check();
+          if (!disposed && key.value === target && !saved.value && read(target)) void check();
         }, delay);
       }
     }

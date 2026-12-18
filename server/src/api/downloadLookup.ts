@@ -6,7 +6,26 @@ import { homedir } from "node:os";
 import path from "node:path";
 import type { WsServerManager } from "./wsServer.js";
 
+const hashes = new Map<string, { stamp: string; value: Promise<string> }>();
+
 async function digest(file: string) {
+  const stat = await lstat(file);
+  if (!stat.isFile()) throw new Error("Недоступный файл");
+  const stamp = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");
+  const cached = hashes.get(file);
+  if (cached?.stamp === stamp) return cached.value;
+  if (hashes.size >= 128) hashes.delete(hashes.keys().next().value!);
+  const value = hashFile(file);
+  hashes.set(file, { stamp, value });
+  try {
+    return await value;
+  } catch (error) {
+    hashes.delete(file);
+    throw error;
+  }
+}
+
+async function hashFile(file: string) {
   const hash = createHash("sha256");
   for await (const chunk of createReadStream(file)) hash.update(chunk);
   return hash.digest("hex");
@@ -52,9 +71,16 @@ export function registerDownloadLookup(server: WsServerManager) {
     const id = data?.fileId;
     if (typeof id !== "string" || !/^[a-f0-9-]{36}$/.test(id)) return false;
     const { attachments, FILES_DIR } = await import("./fileRoutes.js");
-    const file = await attachments.get(id).then(meta =>
-      findDownload(directory, meta.name, path.join(FILES_DIR, id), meta.size)
-    ).catch(() => undefined);
+    const { attachmentFolder } = await import("../services/attachmentStorage.js");
+    const meta = await attachments.get(id).catch(() => undefined);
+    if (!meta) return false;
+    const source = path.join(FILES_DIR, id);
+    const folders = new Set([directory, attachmentFolder()].filter(Boolean));
+    let file;
+    for (const folder of folders) {
+      file = await findDownload(folder, meta.name, source, meta.size).catch(() => undefined);
+      if (file) break;
+    }
     if (!file) return false;
     if (data.reveal === true) await reveal(file);
     return true;
