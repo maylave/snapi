@@ -235,7 +235,7 @@ export class AiGateway {
 			return false
 		}
 
-		return agent.allowedChatIds.includes(chatId)
+		return agent.allChats === true || agent.allowedChatIds.includes(chatId)
 	}
 
 	assertChatAccess(agentId: string, chatId: string): void {

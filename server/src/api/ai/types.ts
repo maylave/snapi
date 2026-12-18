@@ -1,4 +1,7 @@
 export type AiPermission =
+	| 'profiles.read'
+	| 'profiles.manage'
+	| 'folders.read'
 	| 'chats.read'
 	| 'chats.create'
 	| 'chats.update'
@@ -32,6 +35,7 @@ export interface AiAgent {
 	id: string
 	name: string
 	permissions: AiPermission[]
+	allChats?: boolean
 	allowedChatIds: string[]
 }
 

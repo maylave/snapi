@@ -9,6 +9,7 @@ import type { AiHandler } from './AiGateway.js'
 // ==========================================
 
 export interface AiChat {
+	parentId: string | null
 	id: string
 	name: string
 }
@@ -47,7 +48,14 @@ export interface AiDataProvider {
 // 3. РЕГИСТРАЦИЯ AI ИНСТРУМЕНТОВ
 // ==========================================
 
-export function registerAiHandlers(provider: AiDataProvider): void {
+interface Workspace {
+	folders(): Promise<AiChat[]>
+	create(parentId: string | null, type: 'folder' | 'chat', name: string): Promise<unknown>
+	profiles(): unknown
+	switchProfile(data: { id?: string; name?: string }): Promise<unknown>
+}
+
+export function registerAiHandlers(provider: AiDataProvider, workspace: Workspace): void {
 	const gateway = appServer.aiGateway
 
 	const registry = appServer.aiTools
@@ -68,6 +76,54 @@ export function registerAiHandlers(provider: AiDataProvider): void {
 
 			throw error
 		}
+	}
+
+	const schema = (properties = {}, required: string[] = []) => ({
+		type: 'object', properties, required, additionalProperties: false
+	})
+	const name = { type: 'string', pattern: '\\S', maxLength: 120 }
+	const id = { type: 'string', minLength: 1, maxLength: 256 }
+
+	register('profile:list', {
+		enabled: true,
+		description: 'Список профилей и ID активного профиля',
+		permission: 'profiles.read',
+		inputSchema: schema()
+	}, async () => workspace.profiles())
+
+	register('profile:create', {
+		enabled: true,
+		description: 'Создать и активировать профиль с перезапуском сервера',
+		permission: 'profiles.manage',
+		inputSchema: schema({ name }, ['name'])
+	}, ({ name }) => workspace.switchProfile({ name }))
+
+	register('profile:switch', {
+		enabled: true,
+		description: 'Переключить профиль по ID с перезапуском сервера',
+		permission: 'profiles.manage',
+		inputSchema: schema({ id }, ['id'])
+	}, ({ id }) => workspace.switchProfile({ id }))
+
+	register('folder:list', {
+		enabled: true,
+		description: 'Все папки активного профиля с ID родительских папок',
+		permission: 'folders.read',
+		inputSchema: schema()
+	}, () => workspace.folders())
+
+	for (const type of ['folder', 'chat'] as const) {
+		register(type + ':create', {
+			enabled: true,
+			description: 'Создать ' + (type === 'folder' ? 'папку' : 'чат') + ' в корне или в папке parentId',
+			permission: 'chats.create',
+			inputSchema: schema({ name, parentId: id }, ['name'])
+		}, async ({ name, parentId }) => {
+			if (parentId && !(await workspace.folders()).some(folder => folder.id === parentId)) {
+				throw new Error('Папка не найдена')
+			}
+			return workspace.create(parentId ?? null, type, name.trim())
+		})
 	}
 
 	// ========================================
@@ -134,7 +190,8 @@ export function registerAiHandlers(provider: AiDataProvider): void {
 
 				.map(chat => ({
 					id: chat.id,
-					name: chat.name
+					name: chat.name,
+					parentId: chat.parentId
 				}))
 		}
 	)
@@ -257,7 +314,7 @@ export function registerAiHandlers(provider: AiDataProvider): void {
 
 			const chatIds: string[] = data.chatId
 				? [data.chatId]
-				: [...context.allowedChatIds]
+				: (await provider.getChats()).map(chat => chat.id)
 
 			const allowedChatIds = chatIds.filter(chatId =>
 				context.canAccessChat(chatId)

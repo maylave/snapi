@@ -51,7 +51,7 @@ export class AiTokenManager {
 	// Создание токена
 	// ==========================================
 
-	createToken(options: CreateTokenOptions): CreatedToken {
+	createToken(options: CreateTokenOptions, configuredToken?: string): CreatedToken {
 		if (!options.agentId.trim()) {
 			throw new Error('Не указан ID агента')
 		}
@@ -73,7 +73,11 @@ export class AiTokenManager {
 
 		const id = randomUUID()
 
-		const token = `snapi_ai_${randomBytes(32).toString('hex')}`
+		const token = configuredToken ?? `snapi_ai_${randomBytes(32).toString('hex')}`
+
+		if (!/^snapi_ai_[a-f0-9]{64}$/.test(token)) {
+			throw new Error('Invalid MCP token format')
+		}
 
 		const hash = this.hashToken(token)
 

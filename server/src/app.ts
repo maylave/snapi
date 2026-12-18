@@ -154,7 +154,7 @@ export async function startApp() {
 
 		return await db
 
-			.select({ id: nodes.id, name: nodes.name })
+			.select({ id: nodes.id, name: nodes.name, parentId: nodes.parentId })
 
 			.from(nodes)
 
@@ -550,39 +550,6 @@ export async function startApp() {
 
 	registerMessageHandlers(messageController)
 
-	registerAiHandlers(aiProvider)
-
-	// Local MCP development: disabled unless explicitly enabled.
-	const aiEnabled = process.env.SNAPI_AI_DEV === '1'
-	appServer.setAiEnabled(aiEnabled)
-
-	if (aiEnabled) {
-		if (!activeProfileId) {
-			appServer.setAiEnabled(false)
-			console.warn('[AI] No active profile')
-		} else {
-			appServer.aiGateway.registerAgent({
-				id: 'local-ai',
-				name: 'Local AI Agent',
-				permissions: [
-					'plugins.system.ping',
-					'chats.read',
-					'notes.read',
-					'notes.create'
-				],
-				allowedChatIds: ['hello']
-			})
-
-			const { token } = appServer.aiTokenManager.createToken({
-				agentId: 'local-ai',
-				name: 'Local development',
-				expiresInMs: 24 * 60 * 60 * 1000
-			})
-
-			console.log('[AI] Development token (do not share):', token)
-		}
-	}
-
 	registerHistorySearch(userController)
 
 	registerDeviceHandlers(
@@ -667,13 +634,15 @@ export async function startApp() {
 
 	appServer.register('profile:list', async () => profileState())
 
-	appServer.register('profile:switch', async data => {
+	appServer.register('profile:switch', switchProfile)
+
+	async function switchProfile(data: { id?: unknown; name?: unknown }) {
 		const next = prepareProfileSwitch(data ?? {})
 
 		if (next.activeId !== activeProfileId) await restartBackend(next.commit)
 
 		return { activeId: next.activeId }
-	})
+	}
 
 	async function restartBackend(commit?: () => void) {
 		if (process.env.SNAPI_EMBEDDED_ANDROID === '1') {
@@ -805,6 +774,46 @@ export async function startApp() {
 	appServer.addRoute(pluginRoutes)
 
 	// Выбираем порт: из env SNAPI_PORT, аргумента --port или сохраненного port.json (по умолч. 3000)
+
+	registerAiHandlers(aiProvider, {
+		async folders() {
+			if (!activeProfileId) return []
+			return db.select({ id: nodes.id, name: nodes.name, parentId: nodes.parentId })
+				.from(nodes).where(eq(nodes.type, 'folder'))
+		},
+		create: (parentId, type, name) => chatController.createNode(parentId, type, name),
+		profiles: profileState,
+		switchProfile
+	})
+
+	const mcpToken = process.env.SNAPI_MCP_TOKEN
+	const development = process.env.SNAPI_AI_DEV === '1' && !!activeProfileId
+	appServer.setAiEnabled(!!mcpToken || development)
+
+	if (mcpToken || development) {
+		const agentId = 'local-ai'
+		appServer.aiGateway.registerAgent({
+			id: agentId,
+			name: 'Local AI Agent',
+			permissions: [
+				'plugins.system.ping',
+				...(activeProfileId ? ['chats.read', 'notes.read', 'notes.create'] as const : []),
+				...(mcpToken ? ['profiles.read', 'profiles.manage'] as const : []),
+				...(mcpToken && activeProfileId ? ['folders.read', 'chats.create'] as const : [])
+			],
+			allChats: !!mcpToken,
+			allowedChatIds: ['hello']
+		})
+
+		if (mcpToken) {
+			appServer.aiTokenManager.createToken({ agentId, name: 'Local MCP' }, mcpToken)
+		} else {
+			const { token } = appServer.aiTokenManager.createToken({
+				agentId, name: 'Local development', expiresInMs: 86400000
+			})
+			console.log('[AI] Development token (do not share):', token)
+		}
+	}
 
 	let preferredPort = 3000
 
